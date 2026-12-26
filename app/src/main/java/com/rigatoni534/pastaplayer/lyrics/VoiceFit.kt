@@ -32,8 +32,8 @@ internal class Behind(val line: Int, val after: Int, val words: List<List<Sound.
  * and words never go where another line's are. Any sound can be held if the singer holds it, and some
  * can be swallowed.
  *
- * It goes over the song twice: the second time it knows how fast every line's sung, and how lines that
- * come back were sung the other times.
+ * It goes over the song twice: the second time it knows how fast every line's sung, how lines that come
+ * back were sung the other times, and where the lyrics' own times run ahead or behind.
  *
  * Backing vocals are looked for after that, on their own: where the singer isn't, or spread wide
  * behind them.
@@ -115,11 +115,13 @@ internal class VoiceFit(
         val fits = sums(judged)
         repeat(Rounds) { round ->
             val alike = if (round > 0) alike(paths) else emptyMap()
+            val drift = drift(paths)
+            val tight = if (round == 0) Loose else 1f
             paths = chain(
                 lines.indices.map { i ->
                     val l = lines[i]
-                    val start = (l.startMs / F).toInt()
-                    Item(steps[i], start - Before, min((l.endMs / F).toInt() + After, start + (need(steps[i]) * slow[i] * Longest).toInt() + Spare), start, Early, Late, slow[i], alike[i], l.stamps)
+                    val start = (l.startMs / F).toInt() + drift[i]
+                    Item(steps[i], start - Before, min((l.endMs / F).toInt() + After, start + (need(steps[i]) * slow[i] * Longest).toInt() + Spare), start, Early * tight, Late * tight, slow[i], alike[i], l.stamps)
                 },
                 fits, voice,
             )
@@ -147,6 +149,18 @@ internal class VoiceFit(
             for (i in 1 until p.steps.size) if (p.steps[i].sound.ordinal < Sound.Real) for (t in p.ends[i - 1] until p.ends[i]) out[t] = p.steps[i].sound.ordinal.toByte()
         }
         return out
+    }
+
+    /**
+     * How far off the lyrics' own times are around every line, in frames, going by where the lines
+     * around it were found. Whoever stamped them was late for a verse, or early, more than for a line.
+     */
+    private fun drift(paths: List<Path?>): IntArray {
+        val off = paths.mapIndexed { i, p -> p?.let { it.ends[0] - (lines[i].startMs / F).toInt() } }
+        return IntArray(lines.size) { i ->
+            val near = (max(0, i - Near)..min(lines.lastIndex, i + Near)).mapNotNull { off.getOrNull(it) }.sorted()
+            if (near.size <= Near) 0 else near[near.size / 2]
+        }
     }
 
     /** How long a line's sounds take when they're said, in frames. */
@@ -419,8 +433,8 @@ internal class VoiceFit(
         private const val Trust = 0.05f
 
         /** How far around a line's own time its words can be, in frames. */
-        private const val Before = 120
-        private const val After = 60
+        private const val Before = 200
+        private const val After = 120
 
         /** How many times over its usual length a line can take, and how much more than that. */
         private const val Longest = 1.4f
@@ -445,9 +459,15 @@ internal class VoiceFit(
         private const val First = 1.5f
         private const val Beat = 0.8f
 
-        /** What it costs for a line to start later or earlier than its lyrics say. */
-        private const val Late = 0.5f
-        private const val Early = 0.4f
+        /** How many lines before and after one tell how far off its time is. */
+        private const val Near = 2
+
+        /** How much it cares about the lyrics' times before it knows that. */
+        private const val Loose = 0.2f
+
+        /** What it costs for a line to start later or earlier than its lyrics say, or than its neighbours suggest. */
+        private const val Late = 0.7f
+        private const val Early = 0.6f
 
         /** What it costs to sing a line unlike the other times it comes up. */
         private const val Alike = 1f
