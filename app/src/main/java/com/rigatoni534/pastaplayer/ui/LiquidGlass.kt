@@ -359,11 +359,13 @@ fun Modifier.glassOver(
     sheen: Boolean = false,
     /** Keeps the edge shine even with Edge highlights off (the tab bar and mini player). */
     keepHighlight: Boolean = false,
+    /** A popup has words over other words: it stays blurred and tinted enough to read, however clear the glass is. */
+    popup: Boolean = false,
 ): Modifier {
-    val look = GlassLook.style
+    val look = GlassLook.style.let { if (popup) it.copy(blur = it.blur.coerceAtLeast(0.75f)) else it }
     // The lens only knows rounded rectangles; other shapes (a cookie key, say) skip the bend.
     val bends = shape is CornerBasedShape && look.bend > 0.01f
-    val alpha = (tintAlpha * (if (respectClarity) clarityScale(look.clarity) else 1f)).coerceIn(0f, 1f)
+    val alpha = (tintAlpha * (if (respectClarity) clarityScale(look.clarity) else 1f)).coerceIn(if (popup) 0.5f else 0f, 1f)
     val shine = (highlight ?: if (sheen || look.faithful) PaneHighlight else null)?.takeIf { look.highlights || keepHighlight }
     quickGlass(backdrop, shape, tint.copy(alpha = tint.alpha * alpha), blur, refraction, look, shine, layerBlock)?.let { return it }
     return drawBackdrop(

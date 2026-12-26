@@ -749,9 +749,12 @@ fun TopAppBar(title: @Composable () -> Unit, modifier: Modifier = Modifier, acti
 
 // ---- Dialogs, sheets and menus ----
 
+/** Enough that nothing behind a popup can be read any more: only its colours are left. */
+private val PopupBlur = 40.dp
+
 /** Blurs everything behind this dialog's window (Android 12+, where the phone allows it). */
 @Composable
-fun BlurBehindWindow(radius: Dp = 30.dp) {
+fun BlurBehindWindow(radius: Dp = PopupBlur) {
     val view = LocalView.current
     val density = LocalDensity.current.density
     DisposableEffect(view) {
@@ -846,8 +849,8 @@ private fun GlassAlert(
             modifier
                 .widthIn(min = 280.dp, max = 560.dp)
                 .glassOver(
-                    app, shape, com.rigatoni534.pastaplayer.ui.LocalGlassBase.current, tintAlpha = 0.42f,
-                    blur = 12.dp, refraction = 26.dp, highlight = com.rigatoni534.pastaplayer.ui.PaneHighlight,
+                    app, shape, com.rigatoni534.pastaplayer.ui.LocalGlassBase.current, tintAlpha = 0.58f,
+                    blur = PopupBlur, refraction = 26.dp, highlight = com.rigatoni534.pastaplayer.ui.PaneHighlight, popup = true,
                     layerBlock = {
                         val a = appear.value
                         val sc = 0.86f + 0.14f * a
@@ -991,7 +994,7 @@ private fun GlassSheet(onDismissRequest: () -> Unit, modifier: Modifier, content
     }
     val shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
     // Without the blur (before Android 12) the glass is nearly solid, so lists stay readable.
-    val tint = if (android.os.Build.VERSION.SDK_INT >= 31) 0.5f else 0.92f
+    val tint = if (android.os.Build.VERSION.SDK_INT >= 31) 0.6f else 0.92f
     Box(
         Modifier
             .fillMaxSize()
@@ -1014,8 +1017,8 @@ private fun GlassSheet(onDismissRequest: () -> Unit, modifier: Modifier, content
                 }
                 .glassOver(
                     app, shape, com.rigatoni534.pastaplayer.ui.LocalGlassBase.current.takeIf { it != Color.Transparent } ?: c.surfaceContainerLow,
-                    tintAlpha = tint, blur = 16.dp, refraction = 26.dp, highlight = com.rigatoni534.pastaplayer.ui.PaneHighlight,
-                    respectClarity = false,
+                    tintAlpha = tint, blur = PopupBlur, refraction = 26.dp, highlight = com.rigatoni534.pastaplayer.ui.PaneHighlight,
+                    respectClarity = false, popup = true,
                 )
                 .pointerInput(Unit) { detectTapGestures { } }
                 .nestedScroll(nested),
