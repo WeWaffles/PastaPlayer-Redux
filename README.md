@@ -16,7 +16,8 @@ The same app for Windows, laid out for a wide 16:9 window: tabs down the side, w
 the pages, Settings in two panes, and the full player with the cover, controls, queue and lyrics side by side. Make the window
 narrow and it's the phone's layout. The installer (`PastaPlayer-<version>.msi`) is with each
 [GitHub release](https://github.com/rigatoni534/PastaPlayer-Redux/releases). There's one for Linux on ARM64 too
-(`PastaPlayer-<version>-linux-arm64.deb`, or `.tar.gz` for anything that isn't Debian or Ubuntu, which needs `libva` installed).
+(`PastaPlayer-<version>-linux-arm64`): the `.AppImage` runs on any distribution (make it executable and open it), the `.deb` is for
+Debian and Ubuntu, and the `.tar.gz` is the plain folder, which needs `libva` installed.
 
 It plays your Music folder (add others in Settings → Player): MP3, FLAC, M4A, Ogg, Opus, WAV and more. Space plays and
 pauses, Ctrl+←/→ skip, Ctrl+↑/↓ change the volume, F11 fills the screen, Esc goes back, and media keys work while it's

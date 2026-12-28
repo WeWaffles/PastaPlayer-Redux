@@ -68,8 +68,8 @@ opens the app's full screen lyrics, and back closes them.
 - [ ] Carbonara-Sync now finds words whose .lrc times are up to about 4 seconds off (it looks further around
       every line the first time). That was scored on the Pasta Collection only (`SCORE_KIND=pasta`), which is
       easy to hear, so score it on JamendoLyrics too (1.0.0 went out without that). Lines that are each off by themselves are still weak.
-- [ ] Linux on ARM64: the workflow's `linux-arm64` job makes a .deb and a .tar.gz with every release. Nobody's
-      tried the app on Linux with their own hands. There's no updater there: Settings opens the release's page.
+- [ ] Linux on ARM64: the workflow's `linux-arm64` job makes an .AppImage (from 1.0.2), a .deb and a .tar.gz with every release.
+      It opens on Ubuntu and Arch Linux ARM without a real screen. Nobody's tried the app on Linux with their own hands. There's no updater there: Settings opens the release's page.
 - [x] A PC version without Java inside (GraalVM Native Image): that's what's released since 1.0.0. The app on Java is
       only for working on it. New code or a new library that looks things up by name (reflection, JNI, JNA,
       resources) works there and not in the native app until it's in `desktop/native`, so try `:desktop:nativeApp` too.

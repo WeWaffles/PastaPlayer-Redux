@@ -8,7 +8,8 @@
 #   3. The PC version's Windows installer goes on that same draft release, after the phone's part is
 #      done (so trouble with it never holds up the phone's). The PC version's updater looks at the
 #      published GitHub releases for a newer installer.
-#      The same for Linux on ARM64 (a Mac with Apple silicon running Linux, say): a .deb and a .tar.gz.
+#      The same for Linux on ARM64 (a Mac with Apple silicon running Linux, say): an .AppImage for any distribution,
+#      a .deb and a .tar.gz.
 #   4. The TV app (stable only) is built and signed with the phone's. It's PastaPlayer-TV.apk with tv.json on
 #      the website, and PastaPlayer-TV-<version>.apk on the GitHub release. TVs only take files that start with
 #      "PastaPlayer-TV", and phones never do (see Updater.isOurs). It's added after the phone's, because
@@ -314,7 +315,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq xvfb imagemagick fakeroot binutils libgl1 libgl1-mesa-dri zlib1g-dev libfreetype-dev libasound2-dev \
-            libva2 libva-drm2 libdrm2 libudev1 libxrender1 libxtst6 libxi6 fontconfig libegl1 libgles2 xdg-utils
+            libva2 libva-drm2 libdrm2 libudev1 libxrender1 libxtst6 libxi6 fontconfig libegl1 libgles2 xdg-utils squashfs-tools fuse3
           # Where a desktop has its menu.
           sudo mkdir -p /usr/share/desktop-directories /usr/share/applications /etc/xdg/menus/applications-merged
 
@@ -334,7 +335,9 @@ jobs:
           ls -l desktop/native/linux || true
           NATIVE_THREADS=4 bash ./gradlew --no-daemon :desktop:packageNative
           cp desktop/build/native/installer/*.deb "PastaPlayer-$VERSION-linux-arm64.deb"
-          # For everything that isn't Debian or Ubuntu: unpack it and run PastaPlayer/bin/PastaPlayer.
+          # For any distribution: one file to open.
+          bash .github/appimage.sh desktop/build/native/app/PastaPlayer "PastaPlayer-$VERSION-linux-arm64.AppImage"
+          # The same without the one file: unpack it and run PastaPlayer/bin/PastaPlayer.
           tar -C desktop/build/native/app -czf "PastaPlayer-$VERSION-linux-arm64.tar.gz" PastaPlayer
           ls -l PastaPlayer-*
           sha256sum PastaPlayer-*
@@ -360,21 +363,25 @@ jobs:
         run: |
           sudo apt-get install -yq "./PastaPlayer-$VERSION-linux-arm64.deb"
           app=$(dpkg -L "$(dpkg-deb -f "PastaPlayer-$VERSION-linux-arm64.deb" Package)" | grep '/bin/PastaPlayer$')
-          export OPTIONS="-Dpastaplayer.home=$RUNNER_TEMP/home -Dpastaplayer.music=$PWD/songs"
-          export LIBGL_ALWAYS_SOFTWARE=1 APP="$app"
-          xvfb-run -a -s "-screen 0 1600x900x24" bash -c '
-            "$APP" $OPTIONS > linux.log 2>&1 &
-            pid=$!
-            sleep 25
-            import -window root linux-start.png
-            kill -0 "$pid" || { cat linux.log; echo "::error::PastaPlayer did not stay open"; exit 1; }
-            kill "$pid"
-          '
-          cat linux.log
-          # A window with nothing in it has hardly any colours.
-          colors=$(identify -format '%k' linux-start.png)
-          echo "$colors colours"
-          [ "$colors" -gt 200 ] || { echo "::error::The window is empty"; exit 1; }
+          export LIBGL_ALWAYS_SOFTWARE=1
+          try() {
+            export KIND="$1" APP="$2" OPTIONS="-Dpastaplayer.home=$RUNNER_TEMP/home-$1 -Dpastaplayer.music=$PWD/songs"
+            xvfb-run -a -s "-screen 0 1600x900x24" bash -c '
+              "$APP" $OPTIONS > "linux-$KIND.log" 2>&1 &
+              pid=$!
+              sleep 25
+              import -window root "linux-$KIND.png"
+              kill -0 "$pid" || { cat "linux-$KIND.log"; echo "::error::PastaPlayer did not stay open ($KIND)"; exit 1; }
+              kill "$pid"
+            '
+            cat "linux-$KIND.log"
+            # A window with nothing in it has hardly any colours.
+            colors=$(identify -format '%k' "linux-$KIND.png")
+            echo "$KIND: $colors colours"
+            [ "$colors" -gt 200 ] || { echo "::error::The window is empty ($KIND)"; exit 1; }
+          }
+          try deb "$app"
+          try appimage "./PastaPlayer-$VERSION-linux-arm64.AppImage"
 
       - name: Keep the pictures and what was made
         if: always()
