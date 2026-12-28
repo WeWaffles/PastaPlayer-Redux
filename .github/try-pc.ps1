@@ -128,7 +128,7 @@ foreach ($mode in "framed", "round") {
   Press; Release
   Start-Sleep 3
   Picture lyrics
-  Move-To ($r.L + $edge + 82) ($r.T + 26)
+  Move-To ($r.R - $edge - 308) ($r.T + 26)
   Start-Sleep -Milliseconds 300
   Press; Release
   Start-Sleep 6
