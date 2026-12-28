@@ -252,7 +252,8 @@ val nativeApp by tasks.registering(Runs::class) {
         bin.mkdirs()
         val path = (listOf(classes.get().asFile) + libraries.get().files.filter { it.name.endsWith(".jar") }).joinToString(File.pathSeparator)
         exec.exec { commandLine(graalvm("java"), known.resolve("Reachable.java").path, work.resolve("reachable").path, path) }
-        val lists = listOf(work.resolve("reachable"), known.resolve(platform.substringBefore('-'))).filter { it.exists() }
+        // Most of what was written down on Windows is the app's own, and the same everywhere. What isn't there is skipped.
+        val lists = listOf(work.resolve("reachable"), known.resolve("windows"), known.resolve(platform.substringBefore('-'))).distinct().filter { it.exists() }
         val options = mutableListOf(
             "-cp", path,
             // SQLite's own instructions are for a part that isn't packed.
