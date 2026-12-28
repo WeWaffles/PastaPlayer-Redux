@@ -1,0 +1,3 @@
+# Compiled when it's installed, instead of while the first song plays: a TV is slow to catch up.
+HSPLcom/rigatoni534/pastaplayer/**->**(**)**
+Lcom/rigatoni534/pastaplayer/**;

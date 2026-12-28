@@ -261,6 +261,14 @@ class PcPlayer(private val fileOf: (MediaItem) -> File? = { item -> item.uri?.le
     var loudness = 1f
         set(value) { field = value.coerceIn(0f, 1f); volume = volume }
 
+    /** Plays on another output from here on (null: the PC's own choice), without losing its place. */
+    fun output(name: String?) {
+        if (sound.output == name) return
+        val at = currentPosition
+        sound.output = name
+        if (state == Player.STATE_READY) load(index, at)
+    }
+
     override fun setShuffleOrder(order: ShuffleOrder) {
         if (order.getLength() != entries.size) return
         change(0, timeline = true) { this.order = order; queue = Queue(entries.size, order) }

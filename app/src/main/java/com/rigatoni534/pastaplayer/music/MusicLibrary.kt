@@ -70,7 +70,10 @@ sealed interface LibraryState {
         private val songsById by lazy { songs.associateBy { it.id } }
         private val albumsById by lazy { albums.associateBy { it.id } }
         private val artistsByName by lazy { artists.associateBy { it.name } }
+        private val finder by lazy { SongFinder(songs) { it.key } }
         fun song(id: Long) = songsById[id]
+        /** This device's copy of a song, if it has one. */
+        fun song(key: SongKey) = finder.find(key)
         fun album(id: Long) = albumsById[id]
         fun artist(name: String) = artistsByName[name] ?: artists.firstOrNull { it.name.equals(name, ignoreCase = true) }
 

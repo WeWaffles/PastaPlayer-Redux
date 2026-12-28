@@ -1,5 +1,6 @@
 package com.rigatoni534.pastaplayer.player
 
+import com.rigatoni534.pastaplayer.Device
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -76,14 +77,15 @@ fun PlayerBackground(cover: Uri?, playing: Boolean, modifier: Modifier = Modifie
     LaunchedEffect(to) {
         if (from != null) swirl.animateTo(swirl.targetValue + 0.8f, tween(2_200, easing = FastOutSlowInEasing))
     }
-    // Slow enough that twenty steps a second look smooth, and cost next to nothing.
+    // Slow enough that twenty steps a second look smooth, and cost next to nothing (ten, on a TV).
+    val step = if (Device.isTv) 95_000_000L else 45_000_000L
     var drift by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing) {
         var last = 0L
         if (playing) keepMoving { t ->
             if (last == 0L) last = t
-            if (t - last >= 45_000_000) {
-                drift += (t - last).coerceAtMost(100_000_000) / 1e9f / 80f
+            if (t - last >= step) {
+                drift += (t - last).coerceAtMost(step + 55_000_000) / 1e9f / 80f
                 last = t
             }
         }

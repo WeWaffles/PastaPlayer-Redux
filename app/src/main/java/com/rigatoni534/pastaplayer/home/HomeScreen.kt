@@ -11,7 +11,6 @@ import com.rigatoni534.pastaplayer.ui.rememberPageBackdrop
 import com.rigatoni534.pastaplayer.ui.songBackdropLook
 import com.rigatoni534.pastaplayer.ui.LocalWide
 import com.rigatoni534.pastaplayer.Device
-import com.rigatoni534.pastaplayer.music.albumArtUri
 import com.rigatoni534.pastaplayer.stats.listeningTime
 import com.rigatoni534.pastaplayer.stats.rememberListeningSummary
 import com.rigatoni534.pastaplayer.ui.glass.glassBackground
@@ -85,6 +84,8 @@ import com.rigatoni534.pastaplayer.music.MessageCard
 import com.rigatoni534.pastaplayer.music.PermissionCard
 import com.rigatoni534.pastaplayer.music.rememberLibrary
 import com.rigatoni534.pastaplayer.playback.PlayerController
+import com.rigatoni534.pastaplayer.sync.ElsewhereCards
+import com.rigatoni534.pastaplayer.sync.Sync
 import com.rigatoni534.pastaplayer.ui.TabPage
 import com.rigatoni534.pastaplayer.ui.glass.Surface
 import com.rigatoni534.pastaplayer.ui.theme.accentCard
@@ -152,6 +153,7 @@ private fun HomeList(
     val wide = LocalWide.current
     TabPage("PastaPlayer", greeting(), transparent = true) {
         if (allow != null) item(key = "pastaboard") { PastaboardAllowCard(allow, Modifier.animateItem().padding(bottom = 8.dp)) }
+        if (Sync.running) item(key = "elsewhere") { ElsewhereCards(Modifier.padding(bottom = 8.dp)) }
         when (library) {
             LibraryState.NeedsPermission -> item { PermissionCard() }
             LibraryState.Loading -> item { LoadingMusic() }
@@ -278,7 +280,7 @@ private fun ListeningCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
                 stats.top?.let {
                     Spacer(Modifier.size(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AlbumArt(it.albumId.takeIf { id -> id >= 0 }?.let { id -> albumArtUri(id) }, Modifier.size(36.dp), MaterialShapes.Cookie9Sided.toShape(), iconSize = 16.dp)
+                        AlbumArt(it.art(rememberLibrary()), Modifier.size(36.dp), MaterialShapes.Cookie9Sided.toShape(), iconSize = 16.dp)
                         Spacer(Modifier.width(10.dp))
                         Text("Top song: ${it.title}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

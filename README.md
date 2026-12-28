@@ -1,12 +1,12 @@
 # PastaPlayer
 
-A Material 3 Expressive music player for Android and PC, built with Kotlin, Jetpack Compose and Google's
+A Material 3 Expressive music player for Android, PC and TV, built with Kotlin, Jetpack Compose and Google's
 `material3` library. It's the sister app of [Pastaboard](https://github.com/rigatoni534/Pastaboard)
 and shares its look: the same themes, liquid glass and seasonal snow.
 
 **Website and download:** https://rigatoni534.github.io/PastaPlayer-Redux/ · Backup: [GitHub Releases](https://github.com/rigatoni534/PastaPlayer-Redux/releases)
 
-**Current version: 0.9.4** (early preview). This is the `main` branch, the stable version of PastaPlayer.
+**Current version: 1.0.0**. This is the `main` branch, the stable version of PastaPlayer.
 New features are tried out first in [PastaPlayer Experimental](https://github.com/rigatoni534/PastaPlayer-Redux/tree/experimental),
 on the `experimental` branch. The website lives on the [`pages`](https://github.com/rigatoni534/PastaPlayer-Redux/tree/pages) branch.
 
@@ -15,19 +15,40 @@ on the `experimental` branch. The website lives on the [`pages`](https://github.
 The same app for Windows, laid out for a wide 16:9 window: tabs down the side, what's up next beside
 the pages, Settings in two panes, and the full player with the cover, controls, queue and lyrics side by side. Make the window
 narrow and it's the phone's layout. The installer (`PastaPlayer-<version>.msi`) is with each
-[GitHub release](https://github.com/rigatoni534/PastaPlayer-Redux/releases).
+[GitHub release](https://github.com/rigatoni534/PastaPlayer-Redux/releases). There's one for Linux on ARM64 too
+(`PastaPlayer-<version>-linux-arm64.deb`, or `.tar.gz` for anything that isn't Debian or Ubuntu).
 
 It plays your Music folder (add others in Settings → Player): MP3, FLAC, M4A, Ogg, Opus, WAV and more. Space plays and
 pauses, Ctrl+←/→ skip, Ctrl+↑/↓ change the volume, F11 fills the screen, Esc goes back, and media keys work while it's
 the window in front. Its title bar is its own, with the player's buttons in it; Shift and the close button put it in the
-tray with the music still playing.
+tray with the music still playing. The tray icon is there for as long as the app is open, and clicking it pops up a mini
+player, with an arrow that opens the whole app.
 
 Settings → Discord shows friends what you're listening to. Discord can't show the covers in your files, so the same ones are
 looked up with Apple's music search (that can be turned off).
 
+## PastaPlayer for Android TV
+
+A now playing screen for a TV or a Chromecast with Google TV: cover, progress and lyrics, worked with the remote. The first
+time it shows a code to type into the phone or the PC. After that it shows what's playing there, and "Play here" moves the
+music to the TV, which streams the songs from that device. Going over to the lyrics gives them the whole screen, and back
+brings the player back. With nothing playing, Home's shapes drift about behind how long you've listened, and pressing that
+opens the full statistics. It has no library or settings of its own.
+
+It's in [`tv`](tv) and is also made from the phone app's own source.
+
+## How the PC version is made
+
 It's in [`desktop`](desktop) and compiles the phone app's own source, so both always look and work the same; the few files
 that talk to Android have counterparts there. Sound and tags are read with FFmpeg (LGPL). To run it from the source:
 `./gradlew :desktop:run`.
+
+What's released is a native app: [GraalVM](https://www.graalvm.org/) compiles all of it to machine code, so there's no Java
+in it. `./gradlew :desktop:packageNative` makes that and its installer, in `desktop/build/native`. It takes GraalVM 25 (say
+where with `GRAALVM_HOME`), Microsoft's C++ Build Tools on Windows, about 8 GB of free memory, and some minutes.
+GraalVM only keeps what it sees being used, so what's looked up by name is listed for it:
+[`Reachable.java`](desktop/native/Reachable.java) lists the libraries' native halves, and
+`desktop/native/windows` is what its tracing agent wrote down while the app and its tests ran.
 
 ## What's in it so far
 
@@ -35,6 +56,7 @@ that talk to Android have counterparts there. Sound and tags are read with FFmpe
   Artists, with search. Album and artist pages with Play and Shuffle. Updates by itself when music is added.
   Several artists in one tag (`One; Two; Three`) are shown as "One, Two, and Three" and each get the song; the
   separators can be picked.
+- **Playlists**: made in Library or from any song's menu, renamed, and put in order by dragging.
 - **Home**: Expressive shapes drifting and bouncing behind the page (like Pastaboard's), Shuffle all, how long you've listened,
   recently added albums, Quick picks (a few songs to shuffle), your artists, and a few albums to rediscover.
 - **Playback** (Media3): plays in the background with notification, lock-screen and headphone controls;
@@ -54,9 +76,13 @@ that talk to Android have counterparts there. Sound and tags are read with FFmpe
   follow the song: PastaPlayer feels out its beat and how loud each part is, so quiet lines drift into focus, loud and fast
   ones slam down word by word, held notes wave letter by letter, choruses run past in outline behind the words, and light and
   sparks move with the kick drum.
+- **Sync** (off until you turn it on, in Settings → Sync): pair your phone, PC and TV with a six-digit code and they share
+  playlists, statistics, settings and what's playing, so you can carry on with a song on another one. It goes straight from
+  one to the other over your own Wi-Fi, encrypted, with no account and no server in between. You pick what's shared.
+- **Where it plays**: a button in the player moves the sound to another speaker, Bluetooth headphones, or a paired device, mid-song.
 - **Mini player and full player**: a mini player over the tabs (swipe to skip) that grows into the full player, by tap or
   drag. The background swirls from album to album in the covers' colors, songs slide and spring in, buttons stretch and
-  push each other aside when held, and there's a squiggly seek bar (which can follow the song's tempo), a sleep timer
+  push each other aside when held (or under the mouse), and there's a squiggly seek bar (which can follow the song's tempo), a sleep timer
   and an Up next queue.
 - **Follows your song**: the whole app's background is the playing song's album cover, blurred to fill the
   screen, or a gradient made from its colors (or off). The app's colors come from the cover too and change
@@ -64,9 +90,11 @@ that talk to Android have counterparts there. Sound and tags are read with FFmpe
 - **More**: the app's info and updates, snow, your phone's equalizer, synced lyrics for your whole library, a button to
   look for new music, and your statistics.
 - **Statistics**: listening time by day, week, month and year, and your most played, most listened to and most skipped
-  songs. Kept only on your phone.
+  songs. Kept only on your phone, and on the devices you sync it with.
 - **Look & feel** (from Pastaboard): light, dark or system; 24 one-tap themes; Material You wallpaper colors;
-  a custom color with palette styles and contrast levels; pure black for OLED screens; any Google Font.
+  a custom color with palette styles and contrast levels; pure black for OLED screens. The app comes in Google Sans
+  Flex, with its own weight, width and roundness for every kind of text; any Google Font or the device's own can replace it.
+  The mini player, the bars and other things that float over the page are frosted glass.
 - **Liquid glass** (from Pastaboard): cards, bars, buttons and popups turn to glass that blurs and bends what's
   behind it, with a floating glass tab bar. Song lists, album tiles and the player's controls are glass too.
   Clarity, blur, refraction, rainbow edges and edge highlights can be tuned. **Faithful Liquid Glass** does it Apple's way:
@@ -104,8 +132,9 @@ Downloads come from the website first and GitHub Releases second.
 2. Push it. The **Release** workflow runs by itself on every push to `main` or `experimental`: it always
    tests and builds, and when that version isn't on the website yet it signs the APK, then:
    - pushes it to the `pages` branch as `stuff/apks/stable.apk` (or `experimental.apk`) with a version file
-     (`stable.json` / `experimental.json`) that the website and the app's updater read;
-   - drafts a GitHub release with the same APK. Press **Publish** on GitHub when you're ready.
+     (`stable.json` / `experimental.json`) that the website and the app's updater read, along with the TV app
+     (`PastaPlayer-TV.apk` and `tv.json`, stable only);
+   - drafts a GitHub release with the same APK, and the TV's next to it (`PastaPlayer-TV-<version>.apk`). Press **Publish** on GitHub when you're ready.
 
    It can still be run by hand from **Actions → Release → Run workflow**.
 
@@ -141,6 +170,8 @@ app/src/main/java/com/rigatoni534/pastaplayer/
   MainActivity.kt   Tabs (Home / Library / Settings / More), glass tab bar, mini player, snow, update pop-up
   home/, library/, more/   The tabs
   music/            The music library (MediaStore scan, albums, artists) and shared song/album pieces
+  playlists/        Playlists: keeping, merging and showing them
+  sync/             Pairing devices, the small server they talk over, and the Sync page
   playback/         The playback service (Media3 ExoPlayer + MediaSession) and the app's controller for it
   player/           Mini player, full player, Up next, sleep timer, album-cover colours
   settings/         Settings storage (DataStore) and the Settings screen
@@ -152,6 +183,8 @@ app/src/main/java/com/rigatoni534/pastaplayer/
   ui/               Liquid glass, glass versions of the Material components, Smart Expressive,
                     predictive back, shapes
   ui/theme/         Material 3 Expressive theme, Ultra Expressive motion
+desktop/            The PC version: counterparts for the files that talk to Android
+tv/                 The Android TV app's one screen
 training/           How Carbonara-Sync's net and dictionary were made (not part of the app)
 release-notes/      Notes for each release, used by the release workflow
 .github/workflows/  The release workflow
@@ -160,6 +193,8 @@ release-notes/      Notes for each release, used by the release workflow
 ## Credits
 
 - Icons: [Material Symbols](https://fonts.google.com/icons) (Rounded)
+- Font: [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) (SIL Open Font License,
+  [licence](app/src/main/resources/fonts/GoogleSansFlex-OFL.txt))
 - Liquid glass: [Kyant's Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (Apache 2.0)
 - Color schemes: [MaterialKolor](https://github.com/jordond/MaterialKolor)
 - Carbonara-Sync's dictionary: the [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict)

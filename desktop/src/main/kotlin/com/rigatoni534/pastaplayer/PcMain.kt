@@ -49,6 +49,7 @@ import com.rigatoni534.pastaplayer.music.MusicLibrary
 import com.rigatoni534.pastaplayer.music.setUpCovers
 import com.rigatoni534.pastaplayer.playback.Volume
 import com.rigatoni534.pastaplayer.playback.PlayerController
+import com.rigatoni534.pastaplayer.sync.Sync
 import com.rigatoni534.pastaplayer.settings.AppSettings
 import com.rigatoni534.pastaplayer.settings.SettingsRepository
 import com.rigatoni534.pastaplayer.ui.Beat
@@ -56,7 +57,7 @@ import com.rigatoni534.pastaplayer.ui.MainWindow
 import com.rigatoni534.pastaplayer.ui.TitleBar
 import com.rigatoni534.pastaplayer.ui.WindowEdges
 import com.rigatoni534.pastaplayer.ui.roundWindow
-import com.rigatoni534.pastaplayer.ui.theme.DefaultFontFamily
+import com.rigatoni534.pastaplayer.ui.theme.FlexBody
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -74,13 +75,17 @@ import kotlin.math.roundToInt
 /** The PC version: the phone app's screens in a 16:9 window. */
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    Native.settle()
     if (OnlyOne.isOpen()) return
     setUpCovers()
     val app = Context.app
     // Read before the window opens, so it opens in the right colours.
     val first = runBlocking { SettingsRepository.current(app) }
     MusicLibrary.refresh(app)
+    com.rigatoni534.pastaplayer.stats.ListeningStats.wake()
     PlayerController.connect(app)
+    // For as long as the app is open, in the tray too.
+    EventQueue.invokeLater { Sync.hold(app, "app") }
     application {
         PcFiles.quit = ::exitApplication
         val window = remember { WindowMemory.load() }
@@ -89,14 +94,24 @@ fun main() {
         val settings by remember { SettingsRepository.flow(app) }.collectAsState(first)
         // Shift and the close button put the window in the tray, with the music still going.
         var shown by remember { mutableStateOf(true) }
-        if (!shown) PcTray(onOpen = { shown = true }, onQuit = ::exitApplication)
+        val mini = remember { MiniPlayerState() }
+        val openApp = {
+            mini.close()
+            shown = true
+            window.isMinimized = false
+            MainWindow.comeForward()
+        }
+        if (hasTray) {
+            PcTray(away = !shown, onMini = mini::toggle, onOpen = openApp, onQuit = ::exitApplication)
+            MiniPlayerWindow(mini, settings, onOpenApp = openApp)
+        }
         Window(
             onCloseRequest = ::exitApplication, state = window, visible = shown, title = "PastaPlayer", icon = appIcon(),
             decoration = if (TitleBar.roundsItself) WindowDecoration.Undecorated(resizerThickness = 0.dp) else WindowDecoration.SystemDefault,
             transparent = TitleBar.roundsItself, onKeyEvent = { shortcut(it) },
         ) {
             // Nothing needs to move in a window that's put away.
-            LaunchedEffect(window.isMinimized, shown) { Beat.seen = shown && !window.isMinimized }
+            LaunchedEffect(window.isMinimized, shown, mini.open) { Beat.seen = shown && !window.isMinimized || mini.open }
             LaunchedEffect(shown) {
                 if (shown) this@Window.window.toFront()
             }
@@ -111,10 +126,8 @@ fun main() {
                 MainWindow.state = window
                 this@Window.window.minimumSize = Dimension(420, 560)
                 TitleBar.takeOver(this@Window.window, window, close = ::exitApplication, hide = { if (hasTray) shown = false else window.isMinimized = true })
-                OnlyOne.onAgain = {
+                MainWindow.comeForward = {
                     EventQueue.invokeLater {
-                        shown = true
-                        window.isMinimized = false
                         // Windows only lets another app's window come forward like this.
                         val w = this@Window.window
                         w.isAlwaysOnTop = true
@@ -122,6 +135,7 @@ fun main() {
                         w.isAlwaysOnTop = false
                     }
                 }
+                OnlyOne.onAgain = { EventQueue.invokeLater { openApp() } }
                 // The mouse's back button.
                 Toolkit.getDefaultToolkit().addAWTEventListener(MouseBack, AWTEvent.MOUSE_EVENT_MASK)
             }
@@ -160,7 +174,7 @@ private fun PcToasts(modifier: Modifier) {
     toast?.let { last[0] = it.text }
     AnimatedVisibility(toast != null, modifier.padding(bottom = 96.dp), enter = fadeIn(), exit = fadeOut()) {
         Text(
-            last[0].orEmpty(), color = Color.White, fontSize = 14.sp, fontFamily = DefaultFontFamily,
+            last[0].orEmpty(), color = Color.White, fontSize = 14.sp, fontFamily = FlexBody,
             modifier = Modifier.background(Color(0xF02B2B2B), CircleShape).padding(horizontal = 20.dp, vertical = 12.dp),
         )
     }

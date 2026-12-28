@@ -20,11 +20,14 @@ private interface Speaker {
     fun stop()
     /** Drops what hasn't been heard. */
     fun flush()
+    fun close() = Unit
 }
 
-private class RealSpeaker : Speaker {
+/** The output called [name], or the PC's own choice. */
+private class RealSpeaker(name: String?) : Speaker {
     private val line: SourceDataLine = AudioFormat(PcSound.Rate.toFloat(), 16, 2, true, false).let { f ->
-        AudioSystem.getSourceDataLine(f).apply { open(f, PcSound.Rate * 4 / 5) }
+        val on = name?.let(Outputs::mixer)
+        (if (on != null) AudioSystem.getSourceDataLine(f, on) else AudioSystem.getSourceDataLine(f)).apply { open(f, PcSound.Rate * 4 / 5) }
     }
     override var written = 0L
         private set
@@ -35,6 +38,7 @@ private class RealSpeaker : Speaker {
     override fun start() = line.start()
     override fun stop() = line.stop()
     override fun flush() = line.flush()
+    override fun close() = line.close()
 }
 
 /** For a computer with nothing to hear it on: the song still goes by. */
@@ -74,6 +78,10 @@ class PcSound(private val listener: Listener) {
     private var playing = false
 
     @Volatile var volume = 1f
+
+    /** Which output to play on (null: the PC's own choice). Counts from the next [put] on. */
+    @Volatile var output: String? = null
+    private var openOutput: String? = null
 
     /** Which song is heard from which frame on. */
     private class Stretch(val song: Song, val from: Long)
@@ -187,9 +195,13 @@ class PcSound(private val listener: Listener) {
                 file = null
                 have = 0
                 done = 0
+                speaker?.stop()
+                speaker?.flush()
+                if (speaker != null && output != openOutput) {
+                    speaker?.close()
+                    speaker = null
+                }
                 val s = speaker ?: if (fresh != null) newSpeaker() else null
-                s?.stop()
-                s?.flush()
                 song = fresh
                 heard = fresh?.ticket ?: -1
                 synchronized(lock) { if (wanted == null) stretches = if (fresh != null && s != null) listOf(Stretch(fresh, s.written)) else emptyList() }
@@ -264,10 +276,14 @@ class PcSound(private val listener: Listener) {
     /** Waits a moment, unless there's something to do. */
     private fun pause(ms: Long) = synchronized(lock) { if (wanted == null && !stopped) lock.wait(ms) }
 
-    private fun newSpeaker(): Speaker = (runCatching { RealSpeaker() }.getOrElse {
-        Log.w("PcSound", "Nothing to play sound on", it)
-        SilentSpeaker()
-    }).also { speaker = it }
+    private fun newSpeaker(): Speaker {
+        val on = output
+        openOutput = on
+        return (runCatching { RealSpeaker(on) }.recoverCatching { if (on == null) throw it else RealSpeaker(null) }.getOrElse {
+            Log.w("PcSound", "Nothing to play sound on", it)
+            SilentSpeaker()
+        }).also { speaker = it }
+    }
 
     companion object {
         const val Rate = 48_000

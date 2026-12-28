@@ -26,11 +26,14 @@ val androidOnly = listOf(
     "ui/theme/GoogleFonts.kt",
     "playback/PlaybackService.kt",
     "playback/SongDecoder.kt",
+    "playback/Outputs.kt",
     "lyrics/LyricsFolder.kt",
     "extras/PastaSongs.kt",
     "integrations/CoolIntegrations.kt",
     "integrations/DiscordUi.kt",
     "integrations/NowPlayingLink.kt",
+    "sync/Nearby.kt",
+    "sync/RemoteSongs.kt",
     "update/Updater.kt",
 )
 
@@ -77,6 +80,9 @@ sourceSets.main {
     resources.srcDir(rootProject.file("app/src/main/resources"))
     resources.srcDir(icons.map { it.outputs.files.first { f -> f.name == "resources" } })
 }
+
+// The font is the phone app's.
+tasks.processResources { from(rootProject.file("app/src/main/res/font")) { into("fonts") } }
 
 kotlin {
     jvmToolchain(21)
@@ -148,6 +154,9 @@ dependencies {
     // Android has these two built in.
     implementation(libs.json)
     implementation(libs.sqlite.jdbc)
+    // Finds other devices on the network (Android has this built in too).
+    implementation(libs.jmdns)
+    runtimeOnly(libs.slf4j.nop)
     // Talks to Windows, for the title bar.
     implementation(libs.jna)
     // Reads every kind of music file (LGPL build).
@@ -190,10 +199,150 @@ compose.desktop.application {
 sourceSets.test {
     kotlin.srcDir(rootProject.file("app/src/test/java"))
     kotlin.exclude("**/PastaSongsTest.kt")
+    // The phone and TV apps update themselves; the PC has its own updater.
+    kotlin.exclude("**/UpdateFileTest.kt")
 }
 
 tasks.test {
     systemProperty("pastaplayer.home", temporaryDir.resolve("home").path)
     systemProperty("pastaplayer.music", rootProject.file("songs").path)
     systemProperty("pastaplayer.songs", rootProject.file("songs").path)
+}
+
+// ---- The app as it's released: compiled to machine code by GraalVM, with no Java in it. ----
+// packageNative makes it and its installer. GRAALVM_HOME says where GraalVM 25 is. On Windows it also takes
+// Microsoft's C++ Build Tools.
+
+val onWindows = platform.startsWith("windows")
+val nativeWork = layout.buildDirectory.dir("native")
+fun graalvm(tool: String): String {
+    val home = System.getenv("GRAALVM_HOME") ?: error("Set GRAALVM_HOME to where GraalVM is")
+    return file("$home/bin/$tool" + if (!onWindows) "" else if (tool == "native-image") ".cmd" else ".exe").path
+}
+/** Runs something with Microsoft's compiler within reach. */
+fun ExecSpec.withCompiler(vararg command: String) {
+    if (!onWindows) { commandLine(*command); return }
+    val studio = file("${System.getenv("ProgramFiles(x86)")}/Microsoft Visual Studio")
+    val setUp = listOf("Program Files", "Program Files (x86)").map { file("C:/$it/Microsoft Visual Studio") }.plus(studio).filter { it.exists() }
+        .flatMap { it.listFiles().orEmpty().filter { y -> y.name.all(Char::isDigit) }.sortedByDescending { y -> y.name } }
+        .flatMap { it.listFiles().orEmpty().toList() }.map { it.resolve("VC/Auxiliary/Build/vcvars64.bat") }.firstOrNull { it.exists() }
+        ?: error("Microsoft's C++ Build Tools aren't installed")
+    val script = nativeWork.get().file("with-compiler.cmd").asFile
+    script.parentFile.mkdirs()
+    script.writeText("@echo off\r\ncall \"$setUp\" >nul\r\n" + command.joinToString(" ") { "\"$it\"" } + "\r\nexit /b %ERRORLEVEL%\r\n")
+    commandLine("cmd", "/c", script.path)
+}
+
+abstract class Runs @Inject constructor(@get:Internal val exec: ExecOperations, @get:Internal val fs: FileSystemOperations) : DefaultTask()
+
+val nativeApp by tasks.registering(Runs::class) {
+    description = "Compiles the app to machine code: build/native/app/PastaPlayer"
+    val classes = tasks.jar.flatMap { it.archiveFile }
+    val libraries = configurations.runtimeClasspath
+    val known = file("native")
+    val icon = file("icons/PastaPlayer.ico")
+    inputs.files(classes, libraries, known, icon)
+    outputs.dir(nativeWork.map { it.dir("app") })
+    // Compose repacks Skia's library next to the app; here it's taken out of its jar.
+    doLast {
+        val work = nativeWork.get().asFile
+        val app = work.resolve("app/PastaPlayer")
+        fs.delete { delete(app) }
+        val bin = if (onWindows) app else app.resolve("bin")
+        bin.mkdirs()
+        val path = (listOf(classes.get().asFile) + libraries.get().files.filter { it.name.endsWith(".jar") }).joinToString(File.pathSeparator)
+        exec.exec { commandLine(graalvm("java"), known.resolve("Reachable.java").path, work.resolve("reachable").path, path) }
+        val lists = listOf(work.resolve("reachable"), known.resolve(platform.substringBefore('-'))).filter { it.exists() }
+        val options = mutableListOf(
+            "-cp", path,
+            // SQLite's own instructions are for a part that isn't packed.
+            "--exclude-config", ".*natives-.*[.]jar", "META-INF.native-image.org.xerial.*",
+            "-J-Xmx${System.getenv("NATIVE_MEMORY") ?: "7g"}", "-O2",
+            // Takes every core there is otherwise, for minutes.
+            "--parallelism=${System.getenv("NATIVE_THREADS") ?: (Runtime.getRuntime().availableProcessors() / 3).coerceAtLeast(2)}",
+            "-H:+UnlockExperimentalVMOptions", "-H:ConfigurationFileDirectories=" + lists.joinToString(",") { it.path },
+            "-H:+AddAllCharsets", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=false",
+            // What works on every computer the Java version did.
+            "-march=compatibility",
+        )
+        if (onWindows) {
+            val number = (appVersion.split('.') + listOf("0", "0", "0")).take(4).joinToString(",")
+            fun String.quoted() = "\"" + replace("\\", "\\\\") + "\""
+            work.resolve("app.rc").writeText(
+                """
+                1 ICON ${icon.path.quoted()}
+                1 24 ${known.resolve("PastaPlayer.manifest").path.quoted()}
+                1 VERSIONINFO
+                FILEVERSION $number
+                PRODUCTVERSION $number
+                FILETYPE 1
+                { BLOCK "StringFileInfo" { BLOCK "040904b0" {
+                  VALUE "CompanyName", "rigatoni534"
+                  VALUE "FileDescription", "PastaPlayer"
+                  VALUE "FileVersion", "$appVersion"
+                  VALUE "ProductName", "PastaPlayer"
+                  VALUE "ProductVersion", "$appVersion"
+                } } BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 } }
+                """.trimIndent(),
+            )
+            exec.exec { withCompiler("rc.exe", "/nologo", "/fo", work.resolve("app.res").path, work.resolve("app.rc").path) }
+            options += listOf(work.resolve("app.res").path, "/SUBSYSTEM:WINDOWS", "/ENTRY:mainCRTStartup", "/MANIFEST:NO").map { "-H:NativeLinkerOption=$it" }
+        }
+        options += listOf("-o", bin.resolve("PastaPlayer").path, "com.rigatoni534.pastaplayer.PcMainKt")
+        val list = work.resolve("options.txt")
+        list.writeText(options.joinToString("\n") { "\"" + it.replace("\\", "/") + "\"" })
+        exec.exec { withCompiler(graalvm("native-image"), "@" + list.path) }
+
+        // What it loads while it runs, where Java's own parts look for it.
+        val home = File(System.getenv("GRAALVM_HOME"))
+        val library = if (onWindows) "skiko-windows-x64.dll" else "libskiko-${platform}.so".replace("x86_64", "x64")
+        fs.copy {
+            from(libraries.get().files.filter { it.name.startsWith("skiko-awt-runtime") }.map(::zipTree)) { include(library, "icudtl.dat") }
+            into(bin)
+        }
+        if (onWindows) {
+            fs.copy { from(bin) { include("*.dll"); exclude("skiko*", "java.dll", "jvm.dll") }; into(bin.resolve("bin")) }
+            fs.copy { from(home.resolve("lib")) { include("fontconfig.bfc", "psfontj2d.properties", "tzdb.dat", "tzmappings") }; into(bin.resolve("lib")) }
+        }
+        else {
+            fs.copy { from(bin) { include("*.so"); exclude("libskiko*") }; into(bin.resolve("lib")) }
+            fs.copy { from(file("icons/PastaPlayer.png")); into(app.resolve("lib")) }
+        }
+        fs.copy { from(home) { include("LICENSE*", "legal/java.desktop/**", "legal/java.base/**") }; into(app.resolve("legal")) }
+    }
+}
+
+val packageNative by tasks.registering(Runs::class) {
+    description = "Makes the native app's installer: build/native/installer"
+    dependsOn(nativeApp)
+    // What Windows installers are made with. Compose brings it.
+    if (onWindows) dependsOn(rootProject.tasks.matching { it.name == "unzipWix" }, tasks.matching { it.name == "unzipWix" })
+    outputs.dir(nativeWork.map { it.dir("installer") })
+    outputs.upToDateWhen { false }
+    doLast {
+        val work = nativeWork.get().asFile
+        val image = work.resolve("app/PastaPlayer")
+        // How the packager knows a folder it didn't make itself.
+        val state = image.resolve(if (onWindows) "app/.jpackage.xml" else "lib/app/.jpackage.xml")
+        state.parentFile.mkdirs()
+        val packager = System.getProperty("java.version")
+        val number = appVersion.split('.').take(3).joinToString(".")
+        state.writeText(
+            """
+            <?xml version="1.0" ?>
+            <jpackage-state version="$packager" platform="${if (onWindows) "windows" else "linux"}"><app-version>$number</app-version><main-launcher>PastaPlayer</main-launcher><main-class>com.rigatoni534.pastaplayer.PcMainKt</main-class><signed>false</signed><app-store>false</app-store></jpackage-state>
+            """.trimIndent(),
+        )
+        val to = work.resolve("installer")
+        fs.delete { delete(to) }
+        val common = listOf(
+            System.getProperty("java.home") + "/bin/jpackage", "--type", if (onWindows) "msi" else "deb", "--app-image", image.path, "--dest", to.path,
+            "--name", "PastaPlayer", "--app-version", number, "--vendor", "rigatoni534", "--description", "A Material 3 Expressive music player",
+        )
+        exec.exec {
+            if (onWindows) environment("PATH", rootProject.file("build/wix311").path + File.pathSeparator + System.getenv("PATH"))
+            // The same id as ever: it's how Windows knows a new version replaces the old one.
+            commandLine(common + if (onWindows) listOf("--win-menu", "--win-shortcut", "--win-dir-chooser", "--win-per-user-install", "--win-upgrade-uuid", "6f0c2a5e-3b4d-4c1c-9a57-2f7d0e9b81c4") else listOf("--linux-shortcut"))
+        }
+    }
 }

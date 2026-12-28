@@ -1,5 +1,7 @@
 package com.rigatoni534.pastaplayer
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInHorizontally
@@ -79,12 +81,16 @@ import com.rigatoni534.pastaplayer.player.PlayerPrefs
 import com.rigatoni534.pastaplayer.player.PlayerSnowPrefs
 import com.rigatoni534.pastaplayer.player.rememberCoverSeed
 import com.rigatoni534.pastaplayer.player.rememberPlayerSheet
+import com.rigatoni534.pastaplayer.playlists.Playlists
 import com.rigatoni534.pastaplayer.settings.AppSettings
 import com.rigatoni534.pastaplayer.settings.SettingsChange
 import com.rigatoni534.pastaplayer.settings.SettingsScreen
 import com.rigatoni534.pastaplayer.ui.GlassTabBar
 import com.rigatoni534.pastaplayer.ui.LiquidGlassRoot
 import com.rigatoni534.pastaplayer.ui.LocalBottomBarSpace
+import com.rigatoni534.pastaplayer.ui.LocalFrost
+import com.rigatoni534.pastaplayer.ui.frosted
+import com.rigatoni534.pastaplayer.ui.rememberFrost
 import com.rigatoni534.pastaplayer.ui.LocalLiquidGlass
 import com.rigatoni534.pastaplayer.ui.LocalSolidSurface
 import com.rigatoni534.pastaplayer.ui.LocalSongBackdrop
@@ -124,13 +130,15 @@ fun PastaPlayerApp(settings: AppSettings, change: SettingsChange) {
     // Which characters split "A; B" into two artists: applied before anything shows one.
     if (ArtistNames.separators != settings.artistSeparators) ArtistNames.separators = settings.artistSeparators
     LaunchedEffect(settings.artistSeparators) { MusicLibrary.reorganize() }
+    val app = LocalContext.current
+    LaunchedEffect(Unit) { Playlists.load(app) }
     // The song that's on colours the app (if allowed) and paints its background.
     val cover = PlayerController.current?.mediaMetadata?.artworkUri
     val songSeed = rememberCoverSeed(if (settings.songColors) cover else null)
     PastaPlayerTheme(settings, songSeed) {
         val solid = MaterialTheme.colorScheme.surface
         val backdrop = rememberSongBackdrop(settings.songBackground, settings.songBackgroundStrength, cover)
-        CompositionLocalProvider(LocalSongBackdrop provides backdrop, LocalSolidSurface provides solid) {
+        CompositionLocalProvider(LocalSongBackdrop provides backdrop, LocalSolidSurface provides solid, LocalFrost provides !settings.faithfulExpressive) {
             LiquidGlassRoot(settings.liquidGlass) {
                 // Without glass, pages turn see-through over the song's backdrop.
                 SeeThroughSurfaces(!settings.liquidGlass && backdrop.showing) {
@@ -177,6 +185,9 @@ private fun MainTabs(settings: AppSettings, change: SettingsChange) {
     // In glass mode the page is recorded for the floating tab bar to bend (unless the tab bar is
     // set to the usual navigation bar).
     val glassPage = LocalLiquidGlass.current?.takeIf { settings.glassTabBar }?.let { rememberLayerBackdrop() }
+    // Without it, the bars are frosted over the page.
+    val frost = rememberFrost()
+    val page = glassPage ?: frost
     val wide = LocalWide.current
     val sides = LocalPageSides.current
     Box(Modifier.fillMaxSize().smartRoot().movesWindow()) {
@@ -190,9 +201,9 @@ private fun MainTabs(settings: AppSettings, change: SettingsChange) {
                 ) {
                     // In a wide window it floats over the page, lined up with what's on it.
                     val place = if (wide) (if (glassPage != null) 18.dp else 10.dp).let { Modifier.padding(start = sides.start - it, end = sides.end - it, bottom = 10.dp) } else Modifier
-                    MiniPlayer(glassPage, sheet, onOpen = { sheet.open() }, modifier = place)
+                    MiniPlayer(glassPage, frost, sheet, onOpen = { sheet.open() }, modifier = place)
                 }
-                if (!wide) TabBar(glassPage, tab, ::select)
+                if (!wide) TabBar(glassPage, frost, tab, ::select)
               }
             },
         ) { padding ->
@@ -207,9 +218,9 @@ private fun MainTabs(settings: AppSettings, change: SettingsChange) {
                     backTarget = Tab.Home,
                     enabled = tab != Tab.Home,
                     onBack = { tab = Tab.Home },
-                    modifier = if (glassPage != null) {
-                        // The page runs under the glass bar (which bends it); lists leave room at the end.
-                        Modifier.fillMaxSize().layerBackdrop(glassPage).pageFloor()
+                    modifier = if (page != null) {
+                        // The page runs under the bars, which show it through; lists leave room at the end.
+                        Modifier.fillMaxSize().layerBackdrop(page).pageFloor()
                     } else {
                         Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())
                     },
@@ -220,7 +231,7 @@ private fun MainTabs(settings: AppSettings, change: SettingsChange) {
                     },
                 ) { t ->
                     CompositionLocalProvider(
-                        LocalBottomBarSpace provides if (glassPage != null) padding.calculateBottomPadding() else 0.dp,
+                        LocalBottomBarSpace provides if (page != null) padding.calculateBottomPadding() else 0.dp,
                         com.rigatoni534.pastaplayer.ui.LocalTabsCovered provides (sheet.covering && PlayerController.current != null),
                     ) {
                         // Liquid glass → Where: Home and the other pages can each be plain Material 3.
@@ -244,10 +255,10 @@ private fun MainTabs(settings: AppSettings, change: SettingsChange) {
                     Modifier.padding(top = maxOf(24.dp, TitleBar.height + 4.dp), end = sides.end, bottom = padding.calculateBottomPadding() + 6.dp),
                     enter = slideInHorizontally(motion.defaultSpatialSpec()) { it / 2 } + fadeIn(),
                     exit = slideOutHorizontally(motion.defaultSpatialSpec()) { it / 2 } + fadeOut(motion.fastEffectsSpec()),
-                ) { UpNextPanel(glassPage, onOpen = { sheet.open() }, modifier = Modifier.width(PanelWidth).fillMaxHeight()) }
+                ) { UpNextPanel(glassPage, frost, onOpen = { sheet.open() }, modifier = Modifier.width(PanelWidth).fillMaxHeight()) }
             }
         }
-        if (wide) TabRail(glassPage, tab, ::select)
+        if (wide) TabRail(glassPage, frost, tab, ::select)
         val snowing = settings.snowfall && snowSeason()
         // Over the pages, but under the player, which has snow of its own (behind its controls).
         if (snowing) {
@@ -281,11 +292,15 @@ private fun MainTabs(settings: AppSettings, change: SettingsChange) {
 
 /** The tabs along the bottom: a floating capsule of glass over the page, or the usual navigation bar. */
 @Composable
-private fun TabBar(glassPage: Backdrop?, tab: Tab, select: (Tab) -> Unit) {
+private fun TabBar(glassPage: Backdrop?, frost: Backdrop?, tab: Tab, select: (Tab) -> Unit) {
     if (glassPage != null) {
         GlassTabBar(glassPage, Tab.entries.size, tab.ordinal, onSelect = { select(Tab.entries[it]) }) { i, selected -> GlassTab(Tab.entries[i], selected, select) }
     } else {
-        ShortNavigationBar {
+        val color = ShortNavigationBarDefaults.containerColor
+        ShortNavigationBar(
+            if (frost != null) Modifier.frosted(frost, RectangleShape, color) else Modifier,
+            containerColor = if (frost != null) Color.Transparent else color,
+        ) {
             Tab.entries.forEach { t ->
                 val selected = t == tab
                 ShortNavigationBarItem(
@@ -302,7 +317,7 @@ private fun TabBar(glassPage: Backdrop?, tab: Tab, select: (Tab) -> Unit) {
 
 /** The same tabs down the side, in a wide window. */
 @Composable
-private fun TabRail(glassPage: Backdrop?, tab: Tab, select: (Tab) -> Unit) {
+private fun TabRail(glassPage: Backdrop?, frost: Backdrop?, tab: Tab, select: (Tab) -> Unit) {
     if (glassPage != null) {
         Box(Modifier.width(RailWidth + 16.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
             GlassTabBar(glassPage, Tab.entries.size, tab.ordinal, onSelect = { select(Tab.entries[it]) }, vertical = true) { i, selected ->
@@ -311,8 +326,8 @@ private fun TabRail(glassPage: Backdrop?, tab: Tab, select: (Tab) -> Unit) {
         }
     } else {
         WideNavigationRail(
-            Modifier.width(RailWidth).fillMaxHeight(),
-            colors = WideNavigationRailDefaults.colors(containerColor = ShortNavigationBarDefaults.containerColor),
+            Modifier.width(RailWidth).fillMaxHeight().then(if (frost != null) Modifier.frosted(frost, RectangleShape, ShortNavigationBarDefaults.containerColor) else Modifier),
+            colors = WideNavigationRailDefaults.colors(containerColor = if (frost != null) Color.Transparent else ShortNavigationBarDefaults.containerColor),
             arrangement = Arrangement.Center,
         ) {
             Tab.entries.forEach { t ->

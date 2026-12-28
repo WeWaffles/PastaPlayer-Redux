@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.rigatoni534.pastaplayer.R
 import com.rigatoni534.pastaplayer.playback.PlayerController
+import com.rigatoni534.pastaplayer.playlists.AddToPlaylist
 import com.rigatoni534.pastaplayer.ui.glass.Button
 import com.rigatoni534.pastaplayer.ui.glass.DropdownMenu
 import com.rigatoni534.pastaplayer.ui.glass.IconButton
@@ -139,6 +140,10 @@ fun SongRow(
     subtitle: String? = song.artistText,
     index: Int = 0,
     count: Int = 1,
+    /** On a playlist's page: takes the song out of it. */
+    onRemove: (() -> Unit)? = null,
+    /** After everything else (a playlist's handle, for moving the song). */
+    end: @Composable () -> Unit = {},
 ) {
     val playing = PlayerController.currentSongId == song.id
     val accent = MaterialTheme.colorScheme.primary
@@ -195,7 +200,8 @@ fun SongRow(
                 modifier = Modifier.weight(0.7f).padding(horizontal = 16.dp),
             )
         }
-        SongMenu(song)
+        SongMenu(song, onRemove)
+        end()
     }
 }
 
@@ -232,8 +238,9 @@ fun ListRow(
 }
 
 @Composable
-private fun SongMenu(song: Song) {
+private fun SongMenu(song: Song, onRemove: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
             Icon(painterResource(R.drawable.ms_more_vert), contentDescription = "More for ${song.title}")
@@ -249,14 +256,31 @@ private fun SongMenu(song: Song) {
             )
             DropdownMenuItem(
                 text = { Text("Add to queue") },
-                leadingIcon = { Icon(painterResource(R.drawable.ms_playlist_add), null) },
+                leadingIcon = { Icon(painterResource(R.drawable.ms_queue_music), null) },
                 onClick = {
                     PlayerController.addToQueue(song)
                     open = false
                 },
             )
+            DropdownMenuItem(
+                text = { Text("Add to playlist") },
+                leadingIcon = { Icon(painterResource(R.drawable.ms_playlist_add), null) },
+                onClick = {
+                    adding = true
+                    open = false
+                },
+            )
+            if (onRemove != null) DropdownMenuItem(
+                text = { Text("Remove from playlist") },
+                leadingIcon = { Icon(painterResource(R.drawable.ms_close), null) },
+                onClick = {
+                    open = false
+                    onRemove()
+                },
+            )
         }
     }
+    if (adding) AddToPlaylist(song, onDismiss = { adding = false })
 }
 
 /**

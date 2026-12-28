@@ -76,9 +76,9 @@ function Drag([double]$x, [double]$y, [double]$dx, [double]$dy) {
 }
 
 foreach ($mode in "framed", "round") {
-  $env:JAVA_TOOL_OPTIONS = "-Dpastaplayer.home=$PWD\try-home-$mode -Dpastaplayer.music=$PWD\songs"
-  if ($mode -eq "round") { $env:JAVA_TOOL_OPTIONS += " -Dpastaplayer.titlebar=round" }
-  Start-Process $exe.FullName -RedirectStandardError app.log -RedirectStandardOutput app-out.log
+  $options = @("-Dpastaplayer.home=$PWD\try-home-$mode", "-Dpastaplayer.music=$PWD\songs")
+  if ($mode -eq "round") { $options += "-Dpastaplayer.titlebar=round" }
+  Start-Process $exe.FullName -ArgumentList $options -RedirectStandardError app.log -RedirectStandardOutput app-out.log
   Wait-Until "no window after a minute" 60 { App }
   if (-not (App)) { Get-Content app.log, app-out.log; throw "No window" }
   $id = (App).Id
@@ -168,13 +168,13 @@ foreach ($mode in "framed", "round") {
   Picture tray
   if (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) { Problem "Shift and close closed it" }
   # Opened again, the same one comes back.
-  Start-Process $exe.FullName -RedirectStandardError again.log -RedirectStandardOutput again-out.log
+  Start-Process $exe.FullName -ArgumentList $options -RedirectStandardError again.log -RedirectStandardOutput again-out.log
   Wait-Until "opening it again should bring the window back" 20 { [Win]::IsWindowVisible($window) }
   Start-Sleep 3
   if (@(Get-Process PastaPlayer -ErrorAction SilentlyContinue).Id | Where-Object { (Get-Process -Id $_).MainWindowHandle -ne 0 -and $_ -ne $id }) { Problem "there are two of them" }
   Picture back
 
-  Get-Content app.log, app-out.log | Where-Object { $_ -notmatch "^Picked up" }
+  Get-Content app.log, app-out.log
   if (Select-String -Path app.log, app-out.log -Pattern "Exception in thread|keeps its title bar|JNA: Callback" -Quiet) { Problem "something went wrong in the app" }
   $r = Place
   Move-To ($r.R - $edge - 30) ($r.T + 26)

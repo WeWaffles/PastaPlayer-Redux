@@ -78,6 +78,7 @@ import com.rigatoni534.pastaplayer.ui.glass.IconButton
 import com.rigatoni534.pastaplayer.ui.glass.ModalBottomSheet
 import com.rigatoni534.pastaplayer.ui.glass.Surface
 import com.rigatoni534.pastaplayer.ui.glass.glassActive
+import com.rigatoni534.pastaplayer.ui.frosted
 import com.rigatoni534.pastaplayer.ui.glassOver
 import com.rigatoni534.pastaplayer.ui.smartTap
 
@@ -116,10 +117,10 @@ private fun Modifier.swipeToSkip(threshold: Dp): Modifier = this.then(
  * The bar over the tabs while something's on: cover, title, play/pause and next, with a thin
  * line for how far into the song it is. Tap or drag it up to open the player; swipe sideways to skip.
  * It tells [sheet] where it and its cover are, so the full player can grow out of it.
- * In glass mode it floats as a capsule of glass over [backdrop].
+ * In glass mode it floats as a capsule of glass over [backdrop]; otherwise it may be frosted over [frost].
  */
 @Composable
-fun MiniPlayer(backdrop: Backdrop?, sheet: PlayerSheet, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun MiniPlayer(backdrop: Backdrop?, frost: Backdrop?, sheet: PlayerSheet, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val item = PlayerController.current ?: return
     val c = MaterialTheme.colorScheme
     val press = remember { MutableInteractionSource() }
@@ -132,7 +133,7 @@ fun MiniPlayer(backdrop: Backdrop?, sheet: PlayerSheet, onOpen: () -> Unit, modi
     val surface = if (backdrop != null) {
         Modifier.glassOver(backdrop, shape, c.surfaceContainer, tintAlpha = 0.5f, blur = 8.dp, refraction = 18.dp, highlight = Highlight(alpha = 0.3f), keepHighlight = true)
     } else {
-        Modifier.background(c.surfaceContainerHigh, shape)
+        Modifier.frosted(frost, shape, c.surfaceContainerHigh)
     }
     Box(
         modifier
@@ -275,7 +276,7 @@ internal fun QueueList(modifier: Modifier = Modifier, small: Boolean = false) {
 
 /** Next to the pages in a wide window, while something's on: its cover, and what comes after it. */
 @Composable
-internal fun UpNextPanel(backdrop: Backdrop?, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun UpNextPanel(backdrop: Backdrop?, frost: Backdrop?, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val item = PlayerController.current ?: return
     val c = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
@@ -283,7 +284,7 @@ internal fun UpNextPanel(backdrop: Backdrop?, onOpen: () -> Unit, modifier: Modi
         modifier
             .then(
                 if (backdrop != null) Modifier.glassOver(backdrop, shape, c.surfaceContainer, tintAlpha = 0.5f, blur = 8.dp, refraction = 18.dp, highlight = Highlight(alpha = 0.3f))
-                else Modifier.background(c.surfaceContainer, shape),
+                else Modifier.frosted(frost, shape, c.surfaceContainer),
             )
             .clip(shape),
     ) {

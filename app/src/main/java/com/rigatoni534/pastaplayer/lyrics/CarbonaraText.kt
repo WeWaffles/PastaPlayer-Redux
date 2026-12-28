@@ -31,6 +31,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import com.rigatoni534.pastaplayer.Device
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -207,9 +211,32 @@ fun CarbonaraLine(
     }
 }
 
-/** A layer of light: whatever's drawn in it, blurred by [radius]. */
+/** A layer of light: whatever's drawn in it, blurred by [radius]. On a TV it's made a quarter of the size: that soft, it looks the same. */
 @Composable
-private fun BoxScope.Glow(radius: Dp, padding: PaddingValues, strength: () -> Float, draw: DrawScope.() -> Unit) = Box(
+private fun BoxScope.Glow(radius: Dp, padding: PaddingValues, strength: () -> Float, draw: DrawScope.() -> Unit) = if (Device.isTv) Box(
+    Modifier
+        .matchParentSize()
+        .layout { m, c ->
+            val p = m.measure(Constraints.fixed(c.maxWidth / 4, c.maxHeight / 4))
+            layout(c.maxWidth, c.maxHeight) { p.place(0, 0) }
+        }
+        .graphicsLayer {
+            scaleX = 4f
+            scaleY = 4f
+            transformOrigin = TransformOrigin(0f, 0f)
+            val r = radius.toPx() / 4
+            renderEffect = BlurEffect(r, r, TileMode.Decal)
+            alpha = strength().coerceIn(0f, 1f)
+        }
+        .drawBehind {
+            val x = padding.calculateLeftPadding(layoutDirection).toPx()
+            val y = padding.calculateTopPadding().toPx()
+            withTransform({
+                scale(0.25f, 0.25f, Offset.Zero)
+                translate(x, y)
+            }) { draw() }
+        },
+) else Box(
     Modifier
         .matchParentSize()
         .graphicsLayer {

@@ -15,8 +15,17 @@ abstract class SQLiteOpenHelper(context: Context, name: String, @Suppress("UNUSE
         file.parentFile.mkdirs()
         val db = SQLiteDatabase(DriverManager.getConnection("jdbc:sqlite:${file.path}"))
         val has = db.rawQuery("PRAGMA user_version", null).use { it.moveToFirst(); it.getInt(0) }
-        if (has == 0) onCreate(db) else if (has < version) onUpgrade(db, has, version)
-        if (has < version) db.execSQL("PRAGMA user_version = $version")
+        if (has < version) {
+            // Like on Android: a new layout is there completely, or not at all.
+            db.beginTransaction()
+            try {
+                if (has == 0) onCreate(db) else onUpgrade(db, has, version)
+                db.execSQL("PRAGMA user_version = $version")
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
         db
     }
 
@@ -25,6 +34,21 @@ abstract class SQLiteOpenHelper(context: Context, name: String, @Suppress("UNUSE
 }
 
 class SQLiteDatabase(private val connection: Connection) {
+    private var good = false
+
+    /** Until [endTransaction], everything counts together, or (without [setTransactionSuccessful]) not at all. */
+    @Synchronized fun beginTransaction() {
+        good = false
+        connection.autoCommit = false
+    }
+
+    @Synchronized fun setTransactionSuccessful() { good = true }
+
+    @Synchronized fun endTransaction() {
+        if (good) connection.commit() else connection.rollback()
+        connection.autoCommit = true
+    }
+
     @Synchronized fun execSQL(sql: String) { connection.createStatement().use { it.execute(sql) } }
 
     private fun run(sql: String, args: List<Any?>): Int = connection.prepareStatement(sql).use { s ->

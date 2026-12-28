@@ -360,11 +360,12 @@ fun ToggleButton(
     enabled: Boolean = true,
     shapes: ToggleButtonShapes? = null,
     colors: androidx.compose.material3.ToggleButtonColors? = null,
+    contentPadding: PaddingValues = ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight),
     content: @Composable RowScope.() -> Unit,
 ) {
     if (!glassActive()) {
         when {
-            shapes != null && colors != null -> M3ToggleButton(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled, shapes = shapes, colors = colors, content = content)
+            shapes != null && colors != null -> M3ToggleButton(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled, shapes = shapes, colors = colors, contentPadding = contentPadding, content = content)
             shapes != null -> M3ToggleButton(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled, shapes = shapes, content = content)
             colors != null -> M3ToggleButton(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled, colors = colors, content = content)
             else -> M3ToggleButton(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled, content = content)
@@ -375,7 +376,7 @@ fun ToggleButton(
     GlassButtonBase(
         { onCheckedChange(!checked) }, modifier, enabled,
         if (checked) c.primary else c.onSurface, if (checked) 0.8f else 0.08f,
-        if (checked) c.onPrimary else c.onSurface, role = Role.Checkbox, content = content,
+        if (checked) c.onPrimary else c.onSurface, contentPadding, role = Role.Checkbox, content = content,
     )
 }
 

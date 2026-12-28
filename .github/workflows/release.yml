@@ -8,6 +8,11 @@
 #   3. The PC version's Windows installer goes on that same draft release, after the phone's part is
 #      done (so trouble with it never holds up the phone's). The PC version's updater looks at the
 #      published GitHub releases for a newer installer.
+#      The same for Linux on ARM64 (a Mac with Apple silicon running Linux, say): a .deb and a .tar.gz.
+#   4. The TV app (stable only) is built and signed with the phone's. It's PastaPlayer-TV.apk with tv.json on
+#      the website, and PastaPlayer-TV-<version>.apk on the GitHub release. TVs only take files that start with
+#      "PastaPlayer-TV", and phones never do (see Updater.isOurs). It's added after the phone's, because
+#      0.9.4 and older take the first APK of a release.
 #
 # It runs by itself on every push to main or experimental: it always builds and tests, and it
 # publishes (website + draft release) when the version isn't on the website yet. It can also be run
@@ -85,6 +90,8 @@ jobs:
             echo "TAG=$tag"
             echo "NAME=$name"
             echo "APK=$apk"
+            # Experimental is for the phone only.
+            if [ "$channel" = stable ] && [ -f tv/build.gradle.kts ]; then echo "TV_APK=PastaPlayer-TV-$version.apk"; fi
           } >> "$GITHUB_ENV"
           # By hand: publish where asked. On a push: only when this version isn't on the website yet.
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
@@ -129,10 +136,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
-        run: bash ./gradlew --no-daemon testDebugUnitTest
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest
 
       - name: Build the release APK
-        run: bash ./gradlew --no-daemon assembleRelease
+        run: bash ./gradlew --no-daemon :app:assembleRelease ${TV_APK:+:tv:assembleRelease}
 
       - name: Sign the APK
         env:
@@ -147,12 +154,17 @@ jobs:
           bt="$ANDROID_HOME/build-tools/37.0.0"
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           printf '%s' "$KEYSTORE_PASSWORD" > "$RUNNER_TEMP/release.pass"
-          "$bt/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass "file:$RUNNER_TEMP/release.pass" --out "$APK" "$RUNNER_TEMP/aligned.apk"
-          "$bt/apksigner" verify --print-certs "$APK" | grep "SHA-256"
+          sign() {
+            "$bt/zipalign" -f -p 4 "$1" "$RUNNER_TEMP/aligned.apk"
+            "$bt/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass "file:$RUNNER_TEMP/release.pass" --out "$2" "$RUNNER_TEMP/aligned.apk"
+            "$bt/apksigner" verify --print-certs "$2" | grep "SHA-256"
+          }
+          sign app/build/outputs/apk/release/app-release-unsigned.apk "$APK"
+          if [ -n "$TV_APK" ]; then sign tv/build/outputs/apk/release/tv-release-unsigned.apk "$TV_APK"; fi
           rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/release.pass"
           echo "SHA256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          if [ -n "$TV_APK" ]; then echo "TV_SHA256=$(sha256sum "$TV_APK" | cut -d' ' -f1)" >> "$GITHUB_ENV"; fi
 
       - name: Publish on the website
         if: env.WEBSITE == 'true'
@@ -163,19 +175,25 @@ jobs:
           git worktree add "$RUNNER_TEMP/site" FETCH_HEAD
           mkdir -p "$RUNNER_TEMP/site/stuff/apks"
           cp "$APK" "$RUNNER_TEMP/site/stuff/apks/$CHANNEL.apk"
-          # The version file the app's updater and the website's download buttons read.
-          python3 - "$RUNNER_TEMP/site/stuff/apks/$CHANNEL.json" <<'PY'
+          if [ -n "$TV_APK" ]; then cp "$TV_APK" "$RUNNER_TEMP/site/stuff/apks/PastaPlayer-TV.apk"; fi
+          # The version files the apps' updaters and the website's download buttons read.
+          python3 - "$RUNNER_TEMP/site/stuff/apks" <<'PY'
           import json, os, sys
           notes = open(f"release-notes/{os.environ['TAG']}.md", encoding="utf-8").read().strip()
-          json.dump({
-              "version": os.environ["VERSION"],
-              "name": os.environ["NAME"],
-              "notes": notes,
-              "apk": f"{os.environ['CHANNEL']}.apk",
-              "file": os.environ["APK"],
-              "sha256": os.environ["SHA256"],
-              "page": "https://rigatoni534.github.io/PastaPlayer-Redux/",
-          }, open(sys.argv[1], "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+          def version_file(channel, apk, name, file, sha256):
+              with open(f"{sys.argv[1]}/{channel}.json", "w", encoding="utf-8") as out:
+                  json.dump({
+                      "version": os.environ["VERSION"],
+                      "name": name,
+                      "notes": notes,
+                      "apk": apk,
+                      "file": file,
+                      "sha256": sha256,
+                      "page": "https://rigatoni534.github.io/PastaPlayer-Redux/",
+                  }, out, indent=2, ensure_ascii=False)
+          version_file(os.environ["CHANNEL"], f"{os.environ['CHANNEL']}.apk", os.environ["NAME"], os.environ["APK"], os.environ["SHA256"])
+          if os.environ.get("TV_APK"):
+              version_file("tv", "PastaPlayer-TV.apk", f"PastaPlayer for TV {os.environ['VERSION']}", os.environ["TV_APK"], os.environ["TV_SHA256"])
           PY
           cd "$RUNNER_TEMP/site"
           git add stuff/apks
@@ -193,6 +211,7 @@ jobs:
           notes="$RUNNER_TEMP/notes.md"
           cp "release-notes/$TAG.md" "$notes"
           printf '\n**APK:** `%s` · SHA-256 `%s`\n\nAlso on the website: https://rigatoni534.github.io/PastaPlayer-Redux/#download\n' "$APK" "$SHA256" >> "$notes"
+          if [ -n "$TV_APK" ]; then printf '\n**Android TV:** `%s` · SHA-256 `%s`\n' "$TV_APK" "$TV_SHA256" >> "$notes"; fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "A release for $TAG already exists; uploading the APK to it."
             gh release upload "$TAG" "$APK" --clobber
@@ -202,13 +221,14 @@ jobs:
             gh release create "$TAG" "$APK" --draft "${pre[@]}" --target "$(git rev-parse HEAD)" \
               --title "$NAME" --notes-file "$notes"
           fi
+          if [ -n "$TV_APK" ]; then gh release upload "$TAG" "$TV_APK" --clobber; fi
 
   pc:
     needs: release
     # Experimental is for the phone only.
     if: needs.release.outputs.channel == 'stable'
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -228,10 +248,15 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Set up GraalVM
+        run: bash .github/graalvm.sh
+
       - name: Test and build the installer
         run: |
-          bash ./gradlew --no-daemon :desktop:test :desktop:packageMsi
-          cp desktop/build/compose/binaries/main/msi/*.msi "PastaPlayer-$VERSION.msi"
+          bash ./gradlew --no-daemon :desktop:test
+          # Compiled to machine code, with no Java in it. Its compiler needs the memory to itself.
+          NATIVE_THREADS=4 bash ./gradlew --no-daemon :desktop:packageNative
+          cp desktop/build/native/installer/*.msi "PastaPlayer-$VERSION.msi"
           ls -l *.msi
           echo "SHA256=$(sha256sum "PastaPlayer-$VERSION.msi" | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
@@ -239,13 +264,14 @@ jobs:
         shell: pwsh
         run: ./.github/try-pc.ps1 -Msi "PastaPlayer-$env:VERSION.msi"
 
-      - name: Keep the pictures
+      - name: Keep the pictures and what was made
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pc-pictures
           path: |
             pc-*.png
+            PastaPlayer-*.msi
             *.log
           retention-days: 7
           if-no-files-found: ignore
@@ -257,3 +283,108 @@ jobs:
         run: |
           gh release upload "$TAG" "PastaPlayer-$VERSION.msi" --clobber
           echo "PastaPlayer-$VERSION.msi: SHA-256 $SHA256"
+
+  linux-arm64:
+    needs: release
+    # Experimental is for the phone only.
+    if: needs.release.outputs.channel == 'stable'
+    # Installers are made for the kind of computer they're made on.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up GraalVM
+        run: bash .github/graalvm.sh
+
+      - name: Install what trying and packing it takes
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb imagemagick fakeroot binutils libgl1 libgl1-mesa-dri zlib1g-dev libfreetype-dev libasound2-dev
+
+      - name: Test and pack it
+        run: |
+          xvfb-run -a bash ./gradlew --no-daemon :desktop:test :desktop:createDistributable
+          # What this Linux's window code looks up by name, for the native app: written down while the app runs on Java.
+          jars=desktop/build/compose/binaries/main/app/PastaPlayer/lib/app
+          LIBGL_ALWAYS_SOFTWARE=1 timeout --preserve-status 40 xvfb-run -a -s "-screen 0 1600x900x24" "$GRAALVM_HOME/bin/java" \
+            "-agentlib:native-image-agent=config-output-dir=desktop/native/linux" -Dcompose.application.configure.swing.globals=true \
+            "-Dskiko.library.path=$PWD/$jars" "-Dpastaplayer.home=$RUNNER_TEMP/known" "-Dpastaplayer.music=$PWD/songs" \
+            -cp "$jars/*" com.rigatoni534.pastaplayer.PcMainKt || true
+          sleep 3
+          rm -f desktop/native/linux/.lock
+          ls -l desktop/native/linux
+          NATIVE_THREADS=4 bash ./gradlew --no-daemon :desktop:packageNative
+          cp desktop/build/native/installer/*.deb "PastaPlayer-$VERSION-linux-arm64.deb"
+          # For everything that isn't Debian or Ubuntu: unpack it and run PastaPlayer/bin/PastaPlayer.
+          tar -C desktop/build/native/app -czf "PastaPlayer-$VERSION-linux-arm64.tar.gz" PastaPlayer
+          ls -l PastaPlayer-*
+          sha256sum PastaPlayer-*
+
+      # Linux straight on Apple silicon has memory pages of 16 KB, and only loads libraries that are laid out for them.
+      - name: Check that it fits Apple silicon
+        run: |
+          mkdir -p "$RUNNER_TEMP/libs"
+          find desktop/build/native/app -name '*.so*' -type f -exec cp --backup=numbered {} "$RUNNER_TEMP/libs/" \;
+          find desktop/build/compose/binaries/main/app -name '*.jar' | while read -r jar; do
+            unzip -qoj "$jar" '*.so' '*.so.*' -d "$RUNNER_TEMP/libs" 2> /dev/null || true
+          done
+          bad=0
+          for lib in "$RUNNER_TEMP"/libs/*; do
+            readelf -h "$lib" 2> /dev/null | grep -q AArch64 || continue
+            least=$(readelf -lW "$lib" | awk '$1 == "LOAD" { print $NF }' | while read -r a; do echo $((a)); done | sort -n | head -1)
+            if [ "${least:-0}" -lt 16384 ]; then echo "::warning::$(basename "$lib") is laid out for pages of $least bytes"; bad=1; fi
+          done
+          [ "$bad" = 0 ] && echo "Every library fits."
+          exit 0
+
+      - name: Install it and open it
+        run: |
+          sudo apt-get install -yq "./PastaPlayer-$VERSION-linux-arm64.deb"
+          app=$(dpkg -L "$(dpkg-deb -f "PastaPlayer-$VERSION-linux-arm64.deb" Package)" | grep '/bin/PastaPlayer$')
+          export OPTIONS="-Dpastaplayer.home=$RUNNER_TEMP/home -Dpastaplayer.music=$PWD/songs"
+          export LIBGL_ALWAYS_SOFTWARE=1 APP="$app"
+          xvfb-run -a -s "-screen 0 1600x900x24" bash -c '
+            "$APP" $OPTIONS > linux.log 2>&1 &
+            pid=$!
+            sleep 25
+            import -window root linux-start.png
+            kill -0 "$pid" || { cat linux.log; echo "::error::PastaPlayer did not stay open"; exit 1; }
+            kill "$pid"
+          '
+          cat linux.log
+          # A window with nothing in it has hardly any colours.
+          colors=$(identify -format '%k' linux-start.png)
+          echo "$colors colours"
+          [ "$colors" -gt 200 ] || { echo "::error::The window is empty"; exit 1; }
+
+      - name: Keep the pictures and what was made
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm64
+          path: |
+            linux-*.png
+            *.log
+            PastaPlayer-*-linux-arm64.*
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Add it to the GitHub release
+        if: needs.release.outputs.github == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" PastaPlayer-*-linux-arm64.* --clobber

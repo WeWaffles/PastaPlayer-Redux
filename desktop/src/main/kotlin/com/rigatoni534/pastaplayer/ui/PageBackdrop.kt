@@ -266,7 +266,8 @@ private fun pane(soft: Boolean, rainbow: Boolean): RuntimeEffect =
         uniform float rim;
         uniform float shine;
 
-        ${if (soft) Softly else "float3 pageAt(float2 p) { return page.eval(p).rgb; }"}
+        ${if (soft) Softly else // (Past the window's edges there's nothing, which would darken what's blurred there.)
+        "float3 pageAt(float2 p) { half4 c = page.eval(p); return float3(c.rgb / max(c.a, 0.004)); }"}
 
         // How far outside the edge a point is (inside is less than 0).
         float beyond(float2 p, float2 half_, float r) {

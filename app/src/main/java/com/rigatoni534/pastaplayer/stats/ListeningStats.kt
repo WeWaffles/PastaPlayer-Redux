@@ -1,12 +1,15 @@
 package com.rigatoni534.pastaplayer.stats
 
-import android.content.ContentValues
+import com.rigatoni534.pastaplayer.sync.Sync
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import com.rigatoni534.pastaplayer.music.LibraryState
+import com.rigatoni534.pastaplayer.music.SongKey
+import com.rigatoni534.pastaplayer.music.albumArtUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
@@ -60,7 +63,11 @@ enum class StatsRange(val label: String, val title: String) {
 }
 
 /** A song's place in a leaderboard. */
-data class SongStat(val songId: Long, val title: String, val artist: String, val albumId: Long, val plays: Int, val listenedMs: Long, val skips: Int)
+data class SongStat(val songId: Long, val title: String, val artist: String, val albumId: Long, val plays: Int, val listenedMs: Long, val skips: Int) {
+    /** Its cover. A song only heard on another device may be in this library too, under an id of its own. */
+    fun art(library: LibraryState): Uri? =
+        if (albumId >= 0) albumArtUri(albumId) else (library as? LibraryState.Ready)?.song(SongKey(title, artist, "", 0))?.artUri
+}
 
 /** Listening time over a [StatsRange]: the total, and each bar's share of it. */
 data class RangeStats(val totalMs: Long, val bars: List<Long>)
@@ -69,52 +76,34 @@ data class RangeStats(val totalMs: Long, val bars: List<Long>)
 data class ListeningSummary(val todayMs: Long, val weekMs: Long, val allMs: Long, val plays: Int, val top: SongStat?)
 
 /**
- * What's been listened to on this phone, kept in a small database on it (nothing leaves the
- * phone). [ListeningRecorder] writes it from the playback service; screens read it here.
+ * What's been listened to, kept in a small database ([PlayStore]) that nobody gets but your own
+ * devices, if you sync them. [ListeningRecorder] writes it from the playback service; screens read it here.
  */
 object ListeningStats {
+    /**
+     * To be called before anything's on screen. A song that's counted in the background may be the first to need this
+     * object, and state that's made while the screen's being put together can't be read by it: the app would crash.
+     */
+    fun wake(): Int = version
+
     /** Goes up when something new is written, so screens showing stats load again. Compose state. */
     var version by mutableIntStateOf(0)
         private set
 
-    private class Db(context: Context) : SQLiteOpenHelper(context, "listening.db", null, 1) {
-        override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL(
-                "CREATE TABLE plays (id INTEGER PRIMARY KEY AUTOINCREMENT, song_id INTEGER NOT NULL, title TEXT NOT NULL, " +
-                    "artist TEXT NOT NULL, album_id INTEGER NOT NULL, at INTEGER NOT NULL, listened INTEGER NOT NULL, " +
-                    "played INTEGER NOT NULL, skipped INTEGER NOT NULL)",
-            )
-            db.execSQL("CREATE INDEX plays_at ON plays(at)")
-        }
+    @Volatile private var store: PlayStore? = null
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-    }
+    fun store(context: Context): PlayStore = store ?: synchronized(this) { store ?: PlayStore(context).also { store = it } }
 
-    @Volatile private var db: Db? = null
+    private fun open(context: Context): SQLiteDatabase = store(context).db
 
-    private fun open(context: Context): SQLiteDatabase =
-        (db ?: synchronized(this) { db ?: Db(context.applicationContext).also { db = it } }).writableDatabase
+    /** Something new came in from another device. */
+    suspend fun changed() = withContext(Dispatchers.Main) { version++ }
 
     data class Entry(val songId: Long, val title: String, val artist: String, val albumId: Long, val atMs: Long, val listenedMs: Long, val played: Boolean, val skipped: Boolean)
 
     /** Adds [e], or updates row [row] with it. Returns the row, for updating it as the song goes on. */
-    suspend fun write(context: Context, e: Entry, row: Long?): Long = withContext(Dispatchers.IO) {
-        val v = ContentValues().apply {
-            put("song_id", e.songId)
-            put("title", e.title)
-            put("artist", e.artist)
-            put("album_id", e.albumId)
-            put("at", e.atMs)
-            put("listened", e.listenedMs)
-            put("played", if (e.played) 1 else 0)
-            put("skipped", if (e.skipped) 1 else 0)
-        }
-        val d = open(context)
-        if (row != null) {
-            d.update("plays", v, "id = ?", arrayOf(row.toString()))
-            row
-        } else d.insert("plays", null, v)
-    }.also { withContext(Dispatchers.Main) { version++ } }
+    suspend fun write(context: Context, e: Entry, row: Long?): Long = withContext(Dispatchers.IO) { store(context).write(e, row).also { Sync.nudge() } }
+        .also { withContext(Dispatchers.Main) { version++ } }
 
     // Grouped by title and artist rather than id: the phone gives a song a new id when its file moves.
     private const val Songs = "SELECT MAX(song_id), title, artist, MAX(album_id), SUM(played) p, SUM(listened) l, SUM(skipped) s FROM plays GROUP BY title, artist "
@@ -157,7 +146,7 @@ object ListeningStats {
         }
     }
 
-    suspend fun clear(context: Context) = withContext(Dispatchers.IO) { open(context).delete("plays", null, null) }
+    suspend fun clear(context: Context) = withContext(Dispatchers.IO) { store(context).clear().also { Sync.nudge() } }
         .let { withContext(Dispatchers.Main) { version++ } }
 }
 

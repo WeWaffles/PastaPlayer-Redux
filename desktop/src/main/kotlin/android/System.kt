@@ -30,7 +30,10 @@ object Process {
     fun setThreadPriority(priority: Int) { Thread.currentThread().priority = Thread.MIN_PRIORITY }
 }
 
-class ParcelFileDescriptor(val file: File) {
+class ParcelFileDescriptor(val file: File) : java.io.Closeable {
+    val statSize: Long get() = file.length()
+    override fun close() = Unit
+
     class AutoCloseInputStream(pfd: ParcelFileDescriptor) : FileInputStream(pfd.file)
 }
 

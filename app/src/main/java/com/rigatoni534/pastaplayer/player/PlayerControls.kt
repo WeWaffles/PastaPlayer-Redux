@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,15 +86,17 @@ private fun <T> pressSpring() = spring<T>(dampingRatio = 0.58f, stiffness = 480f
 
 /**
  * Previous, play and next, sharing one row. The one you press grows long and its corners tighten,
- * pushing the other two aside and squeezing them narrower; let go and they all spring back.
+ * pushing the other two aside and squeezing them narrower; let go and they all spring back. A mouse
+ * over one does the same, a little less.
  */
 @Composable
 internal fun PlaybackControls(modifier: Modifier = Modifier) {
     val playing = PlayerController.isPlaying
     val sources = remember { List(3) { MutableInteractionSource() } }
     val held = sources.map { rememberHeld(it) }
+    val over = sources.map { it.collectIsHoveredAsState() }
     val rest = floatArrayOf(1f, 1.28f, 1f)
-    val shares = held.mapIndexed { i, h -> animateFloatAsState(rest[i] * if (h.value) 1.6f else 1f, pressSpring(), label = "share") }
+    val shares = held.mapIndexed { i, h -> animateFloatAsState(rest[i] * if (h.value) 1.6f else if (over[i].value) 1.35f else 1f, pressSpring(), label = "share") }
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val gap = 8.dp
@@ -102,14 +105,14 @@ internal fun PlaybackControls(modifier: Modifier = Modifier) {
         val total = shares.sumOf { it.value.toDouble() }.toFloat()
         fun width(i: Int) = room * (shares[i].value / total)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(gap, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-            SquishButton(sources[0], held[0].value, width(0), height, 26.dp, 10.dp, c.secondaryContainer, 0.6f, c.onSecondaryContainer, PlayerController::previous) {
+            SquishButton(sources[0], held[0].value, width(0), height, if (over[0].value) 18.dp else 26.dp, 10.dp, c.secondaryContainer, 0.6f, c.onSecondaryContainer, PlayerController::previous) {
                 Icon(painterResource(R.drawable.ms_skip_previous_fill), "Previous song", Modifier.size(32.dp))
             }
             // Round while paused; squarer while it plays.
-            SquishButton(sources[1], held[1].value, width(1), height, if (playing) 28.dp else height / 2, 14.dp, c.primary, 0.82f, c.onPrimary, PlayerController::toggle) {
+            SquishButton(sources[1], held[1].value, width(1), height, if (over[1].value) 20.dp else if (playing) 28.dp else height / 2, 14.dp, c.primary, 0.82f, c.onPrimary, PlayerController::toggle) {
                 PlayPauseIcon(playing, 44.dp)
             }
-            SquishButton(sources[2], held[2].value, width(2), height, 26.dp, 10.dp, c.secondaryContainer, 0.6f, c.onSecondaryContainer, PlayerController::next) {
+            SquishButton(sources[2], held[2].value, width(2), height, if (over[2].value) 18.dp else 26.dp, 10.dp, c.secondaryContainer, 0.6f, c.onSecondaryContainer, PlayerController::next) {
                 Icon(painterResource(R.drawable.ms_skip_next_fill), "Next song", Modifier.size(32.dp))
             }
         }

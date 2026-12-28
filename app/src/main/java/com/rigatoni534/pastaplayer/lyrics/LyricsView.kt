@@ -34,6 +34,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -345,7 +346,10 @@ internal class LyricMotion {
 
 /** Where the lyrics sit on the player: the room for the cover above them, and how far that's scrolled. */
 @Stable
-class LyricsStage {
+class LyricsStage(
+    /** How far the lyrics fade in from the side, so a glow there isn't cut off. */
+    internal val side: Dp = 0.dp,
+) {
     internal val list = LazyListState()
     internal val motion = LyricMotion()
     internal var topPx = 0f
@@ -488,7 +492,7 @@ private fun LyricsMessage(
  * Fades the lyrics out at the top, and at the bottom: right at the screen's edge when they carry on
  * behind glass controls, or just above the controls when those are solid.
  */
-private fun Modifier.edgeFade(top: Dp, bottom: Dp, behindControls: Boolean) = this
+private fun Modifier.edgeFade(top: Dp, bottom: Dp, behindControls: Boolean, side: Dp = 0.dp) = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
@@ -503,6 +507,7 @@ private fun Modifier.edgeFade(top: Dp, bottom: Dp, behindControls: Boolean) = th
             ),
             blendMode = BlendMode.DstIn,
         )
+        if (side > 0.dp) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), endX = side.toPx()), blendMode = BlendMode.DstIn)
     }
 
 private fun lyricStyle(base: TextStyle, size: Float) = base.copy(
@@ -578,7 +583,7 @@ fun SyncedLyrics(
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = top, bottom = maxHeight * 0.75f),
-            modifier = Modifier.fillMaxSize().edgeFade(top, bottom, behindControls),
+            modifier = Modifier.fillMaxSize().edgeFade(top, bottom, behindControls, stage.side),
         ) {
             item(key = "cover") { Spacer(Modifier.height(cover)) }
             itemsIndexed(lines, key = { i, _ -> i }) { i, line ->
@@ -660,7 +665,8 @@ private fun LyricLineText(
         label = "lineAlpha",
     )
     val blurOn = prefs.blur && !sharp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val blur = animateFloatAsState(if (blurOn && !isActive) min(far, 5) * 1.1f else 0f, soft, label = "lineBlur")
+    // Blurring a line again for every frame of the way is a lot for a TV; once does, while it fades.
+    val blur = animateFloatAsState(if (blurOn && !isActive) min(far, 5) * 1.1f else 0f, if (Device.isTv) snap() else soft, label = "lineBlur")
     val style = lyricStyle(MaterialTheme.typography.headlineSmall, prefs.size * 1.08f)
     val press = remember { MutableInteractionSource() }
     Box(

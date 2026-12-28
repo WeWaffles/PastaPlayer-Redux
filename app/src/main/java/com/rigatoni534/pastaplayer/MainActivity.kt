@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -19,10 +20,11 @@ import com.rigatoni534.pastaplayer.playback.PlayerController
 import com.rigatoni534.pastaplayer.settings.AppSettings
 import com.rigatoni534.pastaplayer.settings.SettingsChange
 import com.rigatoni534.pastaplayer.settings.SettingsRepository
+import com.rigatoni534.pastaplayer.sync.Sync
 import com.rigatoni534.pastaplayer.update.Updater
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
     companion object {
         /** The notification's (and Now Bar's) tap: open the full player. */
         const val ActionOpenPlayer = "com.rigatoni534.pastaplayer.OPEN_PLAYER"
@@ -33,6 +35,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleIntent(intent)
         val settingsFlow = SettingsRepository.flow(applicationContext)
+        com.rigatoni534.pastaplayer.stats.ListeningStats.wake()
         setContent {
             val settings: AppSettings? by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
             val scope = rememberCoroutineScope()
@@ -42,15 +45,20 @@ class MainActivity : ComponentActivity() {
                 scope.launch { SettingsRepository.update(applicationContext, transform) }
             }
 
-            PastaPlayerApp(current, change)
+            Screen(current, change)
         }
     }
+
+    /** What's in it. The TV app has another screen. */
+    @Composable
+    protected open fun Screen(settings: AppSettings, change: SettingsChange) = PastaPlayerApp(settings, change)
 
     override fun onStart() {
         super.onStart()
         // Look for new music and reconnect to the player each time the app comes to the front.
         MusicLibrary.refresh(this)
         PlayerController.connect(this)
+        Sync.hold(this, "app")
         // Better Together: say hello to Pastaboard (which lists PastaPlayer there the first time),
         // and find out whether it's been allowed since we last looked.
         val app = applicationContext
@@ -60,6 +68,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // Music keeps playing in the service; the app just stops listening to it.
         PlayerController.disconnect()
+        Sync.release("app")
         super.onStop()
     }
 

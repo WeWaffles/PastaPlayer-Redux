@@ -47,6 +47,7 @@ fun stamp(ms: Long) = "[%02d:%02d.%02d]".format(java.util.Locale.ROOT, ms / 6000
 
 fun main(args: Array<String>) {
     val dir = File(args[1])
+    if (args[0] == "pasta") return pasta(dir)
     val songs = if (args[0] == "jam") jam(dir) else lrc(dir, Regex(args.getOrElse(2) { "." }))
     val threads = System.getProperty("threads", "4").toInt()
     val pool = Executors.newFixedThreadPool(threads)

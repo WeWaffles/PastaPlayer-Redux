@@ -2,6 +2,7 @@
 
 package com.rigatoni534.pastaplayer.ui
 
+import com.rigatoni534.pastaplayer.Device
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.setValue
@@ -146,6 +147,8 @@ fun WavySeekBar(
     LaunchedEffect(moving) {
         var last = 0L
         if (moving) keepMoving { t ->
+            // Every other frame is plenty for a TV.
+            if (Device.isTv && t - last < 30_000_000) return@keepMoving
             if (last != 0L) phase = (phase + (t - last) / 1e6f / period) % 1f
             last = t
         }
@@ -330,6 +333,7 @@ fun MarqueeText(
     modifier: Modifier = Modifier,
     fontWeight: androidx.compose.ui.text.font.FontWeight? = null,
     color: Color = Color.Unspecified,
+    align: androidx.compose.ui.text.style.TextAlign = androidx.compose.ui.text.style.TextAlign.Center,
 ) {
     var full by remember(text) { androidx.compose.runtime.mutableIntStateOf(0) }
     var box by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -340,7 +344,7 @@ fun MarqueeText(
         fontWeight = fontWeight,
         color = color,
         maxLines = 1,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        textAlign = align,
         onTextLayout = { full = it.size.width },
         modifier = modifier
             .onSizeChanged { box = it.width }

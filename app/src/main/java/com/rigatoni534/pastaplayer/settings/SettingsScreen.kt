@@ -103,6 +103,7 @@ import com.rigatoni534.pastaplayer.lyrics.LyricsFolder
 import com.rigatoni534.pastaplayer.music.ArtistNames
 import com.rigatoni534.pastaplayer.music.ArtistSeparator
 import com.rigatoni534.pastaplayer.settings.SongBackground
+import com.rigatoni534.pastaplayer.sync.syncPage
 import com.rigatoni534.pastaplayer.ui.LocalBottomBarSpace
 import com.rigatoni534.pastaplayer.ui.MorphShape
 import com.rigatoni534.pastaplayer.ui.PredictiveBackHost
@@ -134,6 +135,7 @@ private enum class SettingsPage(
     Player("Player", "The seek bar, how artists are written, and a few songs", R.drawable.ms_graphic_eq),
     // Keeps its old name in code: Better Together used to be called Cool Integrations.
     Cool("Better Together", "PastaPlayer and Pastaboard, the keyboard, as a pair", R.drawable.ms_interests),
+    Sync("Sync", "Your phone, PC and TV, all the same", R.drawable.ms_devices),
     Discord("Discord", "Show friends what you're listening to", R.drawable.ms_headphones),
 }
 
@@ -146,6 +148,7 @@ private fun SettingsPage.shape(): RoundedPolygon = when (this) {
     SettingsPage.Lyrics -> MaterialShapes.Puffy
     SettingsPage.Player -> MaterialShapes.Cookie6Sided
     SettingsPage.Cool -> MaterialShapes.Pentagon
+    SettingsPage.Sync -> MaterialShapes.Clover8Leaf
     SettingsPage.Discord -> MaterialShapes.Cookie7Sided
 }
 
@@ -216,6 +219,7 @@ private fun LazyListScope.settingsPage(page: SettingsPage, settings: AppSettings
     SettingsPage.Lyrics -> lyricsPage(settings, onChange)
     SettingsPage.Player -> playerPage(settings, onChange)
     SettingsPage.Cool -> coolPage(settings, onChange)
+    SettingsPage.Sync -> syncPage()
     SettingsPage.Discord -> discordPage()
 }
 
@@ -877,7 +881,7 @@ private fun FontItem(settings: AppSettings, onChange: SettingsChange, position: 
     var showFonts by rememberSaveable { mutableStateOf(false) }
     Group(position = position, onClick = { showFonts = true }) {
         SettingTitle(R.drawable.ms_text_fields, "Font")
-        SettingSubtitle(settings.fontName ?: "System font")
+        SettingSubtitle(settings.fontName ?: com.rigatoni534.pastaplayer.ui.theme.FlexName)
     }
     if (showFonts) {
         FontSheet(

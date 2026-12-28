@@ -84,6 +84,9 @@ import com.rigatoni534.pastaplayer.music.SongRow
 import com.rigatoni534.pastaplayer.music.formatDuration
 import com.rigatoni534.pastaplayer.music.rememberLibrary
 import com.rigatoni534.pastaplayer.playback.PlayerController
+import com.rigatoni534.pastaplayer.playlists.PlaylistPage
+import com.rigatoni534.pastaplayer.playlists.Playlists
+import com.rigatoni534.pastaplayer.playlists.playlistList
 import com.rigatoni534.pastaplayer.ui.PredictiveBackHost
 import com.rigatoni534.pastaplayer.ui.SmartMotion
 import com.rigatoni534.pastaplayer.ui.TabPage
@@ -100,13 +103,15 @@ private enum class Section(val label: String, @param:DrawableRes val icon: Int) 
     Songs("Songs", R.drawable.ms_music_note),
     Albums("Albums", R.drawable.ms_album),
     Artists("Artists", R.drawable.ms_person),
+    Playlists("Playlists", R.drawable.ms_queue_music),
 }
 
-/** Which page of the library is open: the lists, an album, or an artist. */
+/** Which page of the library is open: the lists, an album, an artist, or a playlist. */
 private sealed interface Page {
     data object Lists : Page
     data class OfAlbum(val id: Long) : Page
     data class OfArtist(val name: String) : Page
+    data class OfPlaylist(val id: String) : Page
 }
 
 /** Saved as text, so the open page survives rotation and the app being put away. */
@@ -114,11 +119,13 @@ private fun Page.key(): String = when (this) {
     Page.Lists -> ""
     is Page.OfAlbum -> "album:$id"
     is Page.OfArtist -> "artist:$name"
+    is Page.OfPlaylist -> "playlist:$id"
 }
 
 private fun pageOf(key: String): Page = when {
     key.startsWith("album:") -> key.removePrefix("album:").toLongOrNull()?.let(Page::OfAlbum) ?: Page.Lists
     key.startsWith("artist:") -> Page.OfArtist(key.removePrefix("artist:"))
+    key.startsWith("playlist:") -> Page.OfPlaylist(key.removePrefix("playlist:"))
     else -> Page.Lists
 }
 
@@ -139,7 +146,7 @@ object LibraryRequests {
     fun take(): String? = page.also { page = null }
 }
 
-/** Library: every song, album and artist on the phone, with search, and album and artist pages. */
+/** Library: every song, album, artist and playlist on the phone, with search, and a page for each but songs. */
 @Composable
 fun LibraryScreen() {
     val library = rememberLibrary()
@@ -186,6 +193,11 @@ fun LibraryScreen() {
                 ?: LibraryLists(library, ::open)
             is Page.OfArtist -> ready?.artist(p.name)?.let { ArtistPage(it, onBack = { pageKey = "" }, onAlbum = { a -> open(Page.OfAlbum(a.id)) }) }
                 ?: LibraryLists(library, ::open)
+            is Page.OfPlaylist -> {
+                val playlist = Playlists.get(p.id)
+                if (ready == null || playlist == null) LibraryLists(library, ::open)
+                else PlaylistPage(playlist, ready, onBack = { pageKey = "" })
+            }
         }
     }
 }
@@ -234,6 +246,11 @@ private fun LibraryLists(library: LibraryState, open: (Page) -> Unit) {
                     Section.Songs -> songList(library.songs.filter { it.matches(q) }, q)
                     Section.Albums -> albumGrid(library.albums.filter { it.matches(q) }, q, columns, open)
                     Section.Artists -> artistList(library.artists.filter { it.name.contains(q, ignoreCase = true) }, q, if (columns > 2) 2 else 1, open)
+                    Section.Playlists -> {
+                        val all = Playlists.all.orEmpty()
+                        val found = all.filter { it.name.contains(q, ignoreCase = true) }
+                        if (found.isEmpty() && all.isNotEmpty()) nothingFound(q) else playlistList(found, library) { open(Page.OfPlaylist(it.id)) }
+                    }
                 }
             }
         }
@@ -250,15 +267,18 @@ private fun Loading() {
     LoadingMusic()
 }
 
-/** Songs / Albums / Artists as one connected button group. */
+/** Songs / Albums / Artists / Playlists as one connected button group. */
 @Composable
 private fun SectionButtons(selected: Section, onSelect: (Section) -> Unit) {
+    // Four with icons don't fit across a phone: there, just the words, each with room for its own length.
+    val wide = LocalWide.current
     Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         Section.entries.forEachIndexed { i, s ->
             ToggleButton(
                 checked = s == selected,
                 onCheckedChange = { onSelect(s) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(if (wide) 1f else s.label.length + 4f),
+                contentPadding = PaddingValues(horizontal = if (wide) 16.dp else 4.dp),
                 shapes = when (i) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     Section.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -269,8 +289,10 @@ private fun SectionButtons(selected: Section, onSelect: (Section) -> Unit) {
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
             ) {
-                Icon(painterResource(s.icon), null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
+                if (wide) {
+                    Icon(painterResource(s.icon), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(s.label, maxLines = 1)
             }
         }
@@ -366,7 +388,7 @@ private fun ArtistRow(artist: Artist, index: Int, count: Int, modifier: Modifier
     }
 }
 
-private fun countText(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"
+internal fun countText(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"
 
 /** An album cover with its title and artist underneath (on a pane of glass in glass mode). */
 @Composable
@@ -413,7 +435,7 @@ fun PlayButtons(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = 
 }
 
 @Composable
-private fun BackButton(onBack: () -> Unit) {
+internal fun BackButton(onBack: () -> Unit) {
     IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ms_arrow_back), "Back") }
 }
 

@@ -68,7 +68,8 @@ class ListeningRecorder(context: Context, private val player: Player, private va
     }
 
     private fun save(s: Session, skipped: Boolean) {
-        val id = s.item.mediaId.toLongOrNull() ?: return
+        // On the TV songs come from another device, and have no number here.
+        val id = s.item.mediaId.toLongOrNull() ?: -1L
         val listened = s.total()
         // A song passed over in under a second (skipping through several) still counts as skipped.
         if (listened < 1_000 && !skipped) return

@@ -44,7 +44,11 @@ class FullCover(val songId: Long, val album: Uri?) {
         override fun create(data: FullCover, options: Options, imageLoader: ImageLoader) = Fetcher { data.read(options.context) }
     }
 
-    private fun read(context: Context): FetchResult? {
+    private fun read(context: Context): FetchResult? =
+        bytes(context)?.let { SourceFetchResult(ImageSource(Buffer().apply { write(it) }, FileSystem.SYSTEM), null, DataSource.DISK) }
+
+    /** The picture itself, as it's in the file. */
+    fun bytes(context: Context): ByteArray? {
         val song = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
         val retriever = MediaMetadataRetriever()
         val inside = try {
@@ -55,7 +59,6 @@ class FullCover(val songId: Long, val album: Uri?) {
         } finally {
             retriever.release()
         }
-        val bytes = inside ?: album?.let { context.contentResolver.openInputStream(it)?.use { s -> s.readBytes() } } ?: return null
-        return SourceFetchResult(ImageSource(Buffer().apply { write(bytes) }, FileSystem.SYSTEM), null, DataSource.DISK)
+        return inside ?: album?.let { context.contentResolver.openInputStream(it)?.use { s -> s.readBytes() } }
     }
 }

@@ -59,6 +59,47 @@ object PlayerController {
     /** The library id of the song that's on, if any. */
     val currentSongId: Long? get() = current?.mediaId?.toLongOrNull()
 
+    /** What's on in this device's own player, whatever is being shown. */
+    var own by mutableStateOf<MediaItem?>(null)
+        private set
+    var ownPlaying by mutableStateOf(false)
+        private set
+
+    /** Something playing on another device, shown and controlled as if it were here (the TV does that). */
+    interface Elsewhere {
+        val item: MediaItem
+        val playing: Boolean
+        val durationMs: Long
+        fun positionMs(): Long
+        fun toggle()
+        fun next()
+        fun previous()
+        fun seekTo(ms: Long)
+    }
+
+    var elsewhere by mutableStateOf<Elsewhere?>(null)
+        private set
+
+    /** Shows [e] instead of this device's own player; null goes back to that. */
+    fun show(e: Elsewhere?) {
+        if (e == null && elsewhere == null) return
+        elsewhere = e
+        if (e != null) {
+            direction = 1
+            current = e.item
+            isPlaying = e.playing
+            duration = e.durationMs
+            currentIndex = C.INDEX_UNSET
+            queue = emptyList()
+        } else {
+            current = null
+            isPlaying = false
+            controller?.let(::sync)
+        }
+    }
+
+    private fun positionNow(): Long? = elsewhere?.positionMs() ?: controller?.currentPosition
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) =
             // Going through the whole queue is a lot of work for a long one: only when it's changed.
@@ -101,6 +142,9 @@ object PlayerController {
     }
 
     private fun sync(p: Player, queueToo: Boolean = true) {
+        own = p.currentMediaItem
+        ownPlaying = p.isPlaying
+        if (elsewhere != null) return
         val next = p.currentMediaItem
         if (next?.mediaId != current?.mediaId) {
             // Where the new song sits in the old queue's play order says which way this went.
@@ -143,6 +187,21 @@ object PlayerController {
         }
     }
 
+    /** Puts on [items] from [index], [ms] into it: what another device was playing. Works with the app's screens closed too. */
+    fun playItems(items: List<MediaItem>, index: Int, ms: Long, repeatMode: Int, play: Boolean) {
+        fun put(p: Player) {
+            p.shuffleModeEnabled = false
+            p.repeatMode = repeatMode
+            p.setMediaItems(items, index, ms)
+            p.prepare()
+            if (play) p.play() else p.pause()
+        }
+        LivePlayer.now?.let(::put) ?: withPlayer(::put)
+    }
+
+    /** [song] as the player takes it. */
+    fun itemOf(song: Song): MediaItem = song.toMediaItem()
+
     /** Puts [song] right after the one that's on. */
     fun playNext(song: Song) = withPlayer {
         if (it.mediaItemCount == 0) {
@@ -158,7 +217,7 @@ object PlayerController {
         if (it.mediaItemCount == 1) it.prepare()
     }
 
-    fun toggle() = withPlayer {
+    fun toggle() = elsewhere?.toggle() ?: withPlayer {
         if (it.isPlaying) it.pause()
         else {
             if (it.playbackState == Player.STATE_IDLE) it.prepare()
@@ -167,12 +226,12 @@ object PlayerController {
         }
     }
 
-    fun next() = withPlayer { it.seekToNext() }
+    fun next() = elsewhere?.next() ?: withPlayer { it.seekToNext() }
 
     /** Back to the start of the song, or to the one before if it only just began. */
-    fun previous() = withPlayer { it.seekToPrevious() }
+    fun previous() = elsewhere?.previous() ?: withPlayer { it.seekToPrevious() }
 
-    fun seekTo(ms: Long) = withPlayer { it.seekTo(ms) }
+    fun seekTo(ms: Long) = elsewhere?.seekTo(ms) ?: withPlayer { it.seekTo(ms) }
 
     fun skipTo(index: Int) = withPlayer {
         it.seekToDefaultPosition(index)
@@ -194,9 +253,9 @@ object PlayerController {
 
     /** Where playback is, kept fresh a few times a second while music plays. */
     @Composable
-    fun rememberPosition(): State<Long> = produceState(controller?.currentPosition ?: 0L, isPlaying, current) {
+    fun rememberPosition(): State<Long> = produceState(positionNow() ?: 0L, isPlaying, current) {
         while (true) {
-            value = controller?.currentPosition ?: 0L
+            value = positionNow() ?: 0L
             delay(250)
         }
     }
@@ -206,14 +265,14 @@ object PlayerController {
      * word. Read it only while drawing (or through derivedStateOf) so it doesn't recompose much.
      */
     @Composable
-    fun rememberFramePosition(): State<Long> = produceState(controller?.currentPosition ?: 0L, isPlaying, current) {
-        value = controller?.currentPosition ?: 0L
+    fun rememberFramePosition(): State<Long> = produceState(positionNow() ?: 0L, isPlaying, current) {
+        value = positionNow() ?: 0L
         // The controller works out the position between updates from the service by itself.
-        if (isPlaying) keepMoving(smooth = true) { value = controller?.currentPosition ?: value }
+        if (isPlaying) keepMoving(smooth = true) { value = positionNow() ?: value }
         // Paused, it only moves if someone looks for a place in the song.
         while (true) {
             delay(120)
-            value = controller?.currentPosition ?: value
+            value = positionNow() ?: value
         }
     }
 
@@ -242,7 +301,7 @@ object PlayerController {
         .build()
 
     const val AlbumIdKey = "pastaplayer.albumId"
-    private const val ArtistTagKey = "pastaplayer.artistTag"
+    internal const val ArtistTagKey = "pastaplayer.artistTag"
 
     /** A queue item's artist exactly as its file says, before it's written out for people. */
     fun artistTag(item: MediaItem): String =

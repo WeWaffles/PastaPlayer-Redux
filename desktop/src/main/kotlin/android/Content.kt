@@ -19,6 +19,7 @@ open class Context {
     val applicationContext: Context get() = this
     val packageName get() = BuildConfig.APPLICATION_ID
     val filesDir: File get() = PcFiles.data
+    fun getDatabasePath(name: String): File = File(filesDir, name)
     val cacheDir: File get() = PcFiles.cache
     val contentResolver = ContentResolver()
 

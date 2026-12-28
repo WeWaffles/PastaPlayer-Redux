@@ -3,6 +3,7 @@
 package com.rigatoni534.pastaplayer.stats
 
 import com.rigatoni534.pastaplayer.Device
+import com.rigatoni534.pastaplayer.sync.Sync
 import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
@@ -58,13 +59,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rigatoni534.pastaplayer.R
 import com.rigatoni534.pastaplayer.music.AlbumArt
 import com.rigatoni534.pastaplayer.music.ArtistNames
 import com.rigatoni534.pastaplayer.music.LibraryState
 import com.rigatoni534.pastaplayer.music.Song
-import com.rigatoni534.pastaplayer.music.albumArtUri
 import com.rigatoni534.pastaplayer.music.rememberLibrary
 import com.rigatoni534.pastaplayer.playback.PlayerController
 import com.rigatoni534.pastaplayer.settings.Group
@@ -86,7 +87,7 @@ import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
 
-private fun firstDay(): DayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
+internal fun firstDay(): DayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
 
 /** The listening summary, kept up to date. Null until it's loaded. */
 @Composable
@@ -171,7 +172,7 @@ private fun ListeningTimeCard() {
 }
 
 /** What a bar stands for, in full. */
-private fun barName(range: StatsRange, i: Int): String {
+internal fun barName(range: StatsRange, i: Int): String {
     val now = LocalDateTime.now()
     val start = range.start(now, firstDay()).toLocalDate()
     return when (range) {
@@ -195,7 +196,7 @@ private fun barLabel(range: StatsRange, i: Int): String? = when (range) {
  * across them) to read it; the others fade back.
  */
 @Composable
-private fun BarChart(range: StatsRange, bars: List<Long>, picked: Int?, onPick: (Int) -> Unit) {
+internal fun BarChart(range: StatsRange, bars: List<Long>, picked: Int?, height: Dp = 132.dp, onPick: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
     val grow = remember(range) { Animatable(0f) }
     LaunchedEffect(range, bars.sum() > 0) { grow.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
@@ -207,7 +208,7 @@ private fun BarChart(range: StatsRange, bars: List<Long>, picked: Int?, onPick: 
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(132.dp)
+                .height(height)
                 .pointerInput(range) { detectTapGestures { pick((it.x / size.width * bars.size).toInt().coerceIn(bars.indices)) } }
                 .pointerInput(range) {
                     detectHorizontalDragGestures { change, _ ->
@@ -256,7 +257,7 @@ private fun Modifier.overhang(first: Boolean): Modifier = layout { measurable, c
     layout(slot, label.height) { label.place(if (first && label.width > slot) 0 else (slot - label.width) / 2, 0) }
 }
 
-private const val Few = 5
+internal const val Few = 5
 
 /** One leaderboard: the top five, and the rest when asked. Tap a song to play it. */
 @Composable
@@ -288,14 +289,14 @@ private fun Leaderboard(what: String, @DrawableRes icon: Int, load: suspend (Con
 }
 
 @Composable
-private fun RankRow(index: Int, s: SongStat, value: String, song: Song?) {
+internal fun RankRow(index: Int, s: SongStat, value: String, song: Song?) {
     val c = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .then(if (song != null) Modifier.clickable { PlayerController.play(listOf(song), 0) } else Modifier)
-            .padding(vertical = 6.dp),
+            .padding(top = 6.dp, bottom = 6.dp, end = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // First place gets a sunburst, second and third a cookie, the rest just their number.
@@ -317,7 +318,7 @@ private fun RankRow(index: Int, s: SongStat, value: String, song: Song?) {
             )
         }
         Spacer(Modifier.width(10.dp))
-        AlbumArt(s.albumId.takeIf { it >= 0 }?.let { albumArtUri(it) }, Modifier.size(44.dp), RoundedCornerShape(12.dp), iconSize = 20.dp)
+        AlbumArt(s.art(rememberLibrary()), Modifier.size(44.dp), RoundedCornerShape(12.dp), iconSize = 20.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(s.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -334,9 +335,9 @@ private fun ClearStats() {
     val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf(false) }
     Group(GroupPosition.Single) {
-        SettingTitle(R.drawable.ms_lock, "Only on this ${Device.name}")
+        SettingTitle(R.drawable.ms_lock, if (Sync.on) "Only on your own devices" else "Only on this ${Device.name}")
         SettingSubtitle(
-            "PastaPlayer counts from version 0.7.0 on, and nothing leaves your ${Device.name}. A play is 30 seconds or more of a song; " +
+            "PastaPlayer counts from version 0.7.0 on, and " + (if (Sync.on) "only the devices you paired get any of it" else "nothing leaves your ${Device.name}") + ". A play is 30 seconds or more of a song; " +
                 "a skip is moving on before it's half over.",
         )
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {

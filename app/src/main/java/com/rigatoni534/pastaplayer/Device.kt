@@ -10,7 +10,10 @@ object Device {
     const val isPc = false
 
     /** What to call it: "on your phone". */
-    const val name = "phone"
+    val name: String get() = if (isTv) "TV" else "phone"
+
+    /** The TV app (:tv) is made from this same code. */
+    val isTv = BuildConfig.APPLICATION_ID.endsWith(".tv")
 
     val system: String get() = "Android ${Build.VERSION.RELEASE}"
 }

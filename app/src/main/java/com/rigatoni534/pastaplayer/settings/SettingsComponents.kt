@@ -95,7 +95,10 @@ import androidx.graphics.shapes.Morph
 import com.rigatoni534.pastaplayer.R
 import com.rigatoni534.pastaplayer.ui.MorphShape
 import com.rigatoni534.pastaplayer.ui.ThemePresetRow
-import com.rigatoni534.pastaplayer.ui.theme.DefaultFontFamily
+import com.rigatoni534.pastaplayer.ui.theme.FlexBody
+import com.rigatoni534.pastaplayer.ui.theme.FlexName
+import com.rigatoni534.pastaplayer.ui.theme.SystemFontFamily
+import com.rigatoni534.pastaplayer.ui.theme.SystemFontName
 import com.rigatoni534.pastaplayer.ui.theme.rememberGoogleFont
 import kotlin.math.roundToInt
 
@@ -288,7 +291,8 @@ internal fun FontSheet(current: String?, onDismiss: () -> Unit, onPick: (String?
                     modifier = Modifier.padding(start = 24.dp, bottom = 8.dp),
                 )
             }
-            item { FontRow("System font", DefaultFontFamily ?: FontFamily.Default, current == null) { onPick(null) } }
+            item { FontRow(FlexName, FlexBody, current == null) { onPick(null) } }
+            item { FontRow(SystemFontName, SystemFontFamily ?: FontFamily.Default, current == SystemFontName) { onPick(SystemFontName) } }
             items(SuggestedFonts) { name ->
                 FontRow(name, rememberGoogleFont(name), current == name) { onPick(name) }
             }

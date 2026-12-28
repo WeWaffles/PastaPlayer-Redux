@@ -57,6 +57,9 @@ class FullCover(val songId: Long, val album: Uri?) {
         override fun create(data: FullCover, options: Options, imageLoader: ImageLoader) = Fetcher { data.read()?.fetched() }
     }
 
+    /** The picture itself, as it's in the file. */
+    fun bytes(@Suppress("UNUSED_PARAMETER") context: Context) = read()
+
     private fun read(): ByteArray? =
         MusicSource.file(Uri.parse("content://media/external/audio/media/$songId"))?.let(MusicSource::inside) ?: album?.let(MusicSource::picture)
 }

@@ -45,7 +45,7 @@ object Updater {
      */
     private val manifests: List<String>
         get() {
-            val file = if (AppChannel.experimental) "experimental.json" else "stable.json"
+            val file = if (AppChannel.tv) "tv.json" else if (AppChannel.experimental) "experimental.json" else "stable.json"
             return listOf(
                 "${Website}stuff/apks/$file",
                 "https://raw.githubusercontent.com/rigatoni534/PastaPlayer-Redux/pages/stuff/apks/$file",
@@ -97,14 +97,19 @@ object Updater {
                     val assets = r.optJSONArray("assets")
                     val apk = assets?.let { a ->
                         (0 until a.length()).map { a.getJSONObject(it) }
-                            .firstOrNull { it.optString("name").endsWith(".apk") }?.optString("browser_download_url")
+                            .firstOrNull { isOurs(it.optString("name"), AppChannel.tv) }?.optString("browser_download_url")
                     }
+                    // Releases from before there was a TV app have nothing for one.
+                    if (AppChannel.tv && apk == null) return@mapNotNull null
                     Release(version, r.optString("name"), r.optString("body"), apk, r.optString("html_url"))
                 }
         } finally {
             conn.disconnect()
         }
     }
+
+    /** The TV app's file is "PastaPlayer-TV-1.0.0.apk", next to the phone's "PastaPlayer-1.0.0.apk": each only takes its own. */
+    internal fun isOurs(file: String, tv: Boolean) = file.endsWith(".apk") && file.startsWith("PastaPlayer-TV") == tv
 
     fun isNewer(release: Release, appVersion: String) = compare(release.version, appVersion) > 0
 

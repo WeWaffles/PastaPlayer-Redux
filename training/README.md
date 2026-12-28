@@ -53,6 +53,10 @@ on JamendoLyrics; 2.0 is about 73 ms off. To try your own songs instead, set `SC
 folder of `.mp3` files with synced `.lrc` files next to them. It hides every other line and checks where they're
 found, so it's only as right as the `.lrc` files are.
 
+`SCORE_KIND=pasta` with `SCORE_DIR` set to the full path of `songs` needs no downloads: it knocks the times of the
+Pasta Collection's lines off, the way bad `.lrc` files are, and prints how far its words end up from where they're
+sung. Those songs are easy to hear, so also run the others before trusting a change.
+
 Set `THREADS=1` to go easy on the computer. Delete `keep/` after changing the net or `VoiceEar`: it
 holds what was heard before.
 

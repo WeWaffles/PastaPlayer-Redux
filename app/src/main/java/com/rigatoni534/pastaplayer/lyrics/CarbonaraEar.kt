@@ -154,7 +154,10 @@ object CarbonaraEar {
     /** Whether it knows so much more now than when it heard [p] that it's worth another go. */
     fun outgrown(p: Performance, songs: Int = learned ?: 0) = p.knew < 20 && songs >= p.knew * 3 + 6
 
-    private fun key(id: String, lyrics: Lyrics) = "$id-${lyrics.lines.map { it.startMs to it.text }.hashCode().toUInt().toString(16)}"
+    /** Another one when it gets better at finding words, so what it heard before is heard again. */
+    private const val Edition = 2
+
+    private fun key(id: String, lyrics: Lyrics) = "$Edition-$id-${lyrics.lines.map { it.startMs to it.text }.hashCode().toUInt().toString(16)}"
 
     fun cached(id: String, lyrics: Lyrics): Performance? = memory.get(key(id, lyrics))
 

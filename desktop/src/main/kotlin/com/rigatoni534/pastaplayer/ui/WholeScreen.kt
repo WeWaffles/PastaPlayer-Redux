@@ -13,6 +13,9 @@ import java.awt.EventQueue
 object MainWindow {
     var state: WindowState? = null
 
+    /** Puts it in front of every other window. */
+    var comeForward: () -> Unit = {}
+
     /** Filling the screen our own way ([WindowsFrame.fill]): on Windows, Java's way minimizes the window as soon as another gets the focus. */
     private var filled by mutableStateOf(false)
     private var before = WindowPlacement.Floating

@@ -32,7 +32,8 @@ internal class Behind(val line: Int, val after: Int, val words: List<List<Sound.
  * and words never go where another line's are. Any sound can be held if the singer holds it, and some
  * can be swallowed.
  *
- * It goes over the song twice: the second time it knows how fast every line's sung, how lines that come
+ * It goes over the song twice. The first time it looks far around every line's own time, hardly minding
+ * how far off that is; the second time it knows how fast every line's sung, how lines that come
  * back were sung the other times, and where the lyrics' own times run ahead or behind.
  *
  * Backing vocals are looked for after that, on their own: where the singer isn't, or spread wide
@@ -79,6 +80,8 @@ internal class VoiceFit(
         /** How long each step took the other times this was sung. */
         val usually: FloatArray? = null,
         val stamps: List<Long>? = null,
+        /** How much being far off [home] counts, next to usual. */
+        val far: Float = 1f,
     )
 
     /** For each sound, how well every frame up to here fits it, added up. */
@@ -116,12 +119,16 @@ internal class VoiceFit(
         repeat(Rounds) { round ->
             val alike = if (round > 0) alike(paths) else emptyMap()
             val drift = drift(paths)
+            val wide = if (round == 0) Wide else 0
             val tight = if (round == 0) Loose else 1f
             paths = chain(
                 lines.indices.map { i ->
                     val l = lines[i]
                     val start = (l.startMs / F).toInt() + drift[i]
-                    Item(steps[i], start - Before, min((l.endMs / F).toInt() + After, start + (need(steps[i]) * slow[i] * Longest).toInt() + Spare), start, Early * tight, Late * tight, slow[i], alike[i], l.stamps)
+                    Item(
+                        steps[i], start - Before - wide, min((l.endMs / F).toInt() + After + drift[i].coerceAtLeast(0), start + (need(steps[i]) * slow[i] * Longest).toInt() + Spare) + wide,
+                        start, Early * tight, Late * tight, slow[i], alike[i], l.stamps, if (round == 0) FarLoose else 1f,
+                    )
                 },
                 fits, voice,
             )
@@ -158,8 +165,12 @@ internal class VoiceFit(
     private fun drift(paths: List<Path?>): IntArray {
         val off = paths.mapIndexed { i, p -> p?.let { it.ends[0] - (lines[i].startMs / F).toInt() } }
         return IntArray(lines.size) { i ->
-            val near = (max(0, i - Near)..min(lines.lastIndex, i + Near)).mapNotNull { off.getOrNull(it) }.sorted()
-            if (near.size <= Near) 0 else near[near.size / 2]
+            val around = (max(0, i - Near)..min(lines.lastIndex, i + Near)).filter { off.getOrNull(it) != null }
+            val near = around.map { off[it]!! }.sorted()
+            if (near.size <= Near) return@IntArray 0
+            val middle = near[near.size / 2]
+            // A line can end up somewhere wrong by itself, but not most of them equally far off.
+            if (abs(middle) > Believed && around.count { abs(off[it]!! - middle) < Agrees * (1 + abs(it - i)) } <= near.size / 2) 0 else middle
         }
     }
 
@@ -344,7 +355,7 @@ internal class VoiceFit(
         if (lead) for (t in 0..w) {
             val off = (from + t - item.home) * F / 260f
             // Far off is far off: a stamp that's wrong altogether shouldn't drag the words along.
-            now[t] -= min(off * off * (if (off > 0) item.late else item.early), abs(off) * 1.2f + 4f)
+            now[t] -= min(off * off * (if (off > 0) item.late else item.early), (abs(off) * 1.2f + 4f) * item.far)
         }
     }
 
@@ -463,7 +474,18 @@ internal class VoiceFit(
         private const val Near = 2
 
         /** How much it cares about the lyrics' times before it knows that. */
-        private const val Loose = 0.2f
+        private const val Loose = 0.05f
+        private const val FarLoose = 0.2f
+
+        /** How much further around a line it looks then, in frames: some lyrics are seconds off. */
+        private const val Wide = 400
+
+        /**
+         * How far off lyrics can be without most of the lines nearby agreeing on it, and how closely they have
+         * to, in frames. That's for the line itself; the times can run off a bit more with every line between.
+         */
+        private const val Believed = 100
+        private const val Agrees = 80
 
         /** What it costs for a line to start later or earlier than its lyrics say, or than its neighbours suggest. */
         private const val Late = 0.7f

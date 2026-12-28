@@ -16,7 +16,10 @@ import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.common.MediaItem
 import com.rigatoni534.pastaplayer.AppChannel
 import com.rigatoni534.pastaplayer.music.ArtistNames
+import com.rigatoni534.pastaplayer.music.Song
 import com.rigatoni534.pastaplayer.playback.PlayerController
+import com.rigatoni534.pastaplayer.settings.SettingsRepository
+import com.rigatoni534.pastaplayer.sync.RemoteSongs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -95,7 +98,8 @@ object LyricsRepository {
         if (localKey !in noneLocal) {
             // Synced beats plain wherever it's from: an MP3 with plain lyrics inside shouldn't hide
             // a timed .lrc, or the synced copy "Get synced lyrics" saved.
-            val sources = sequenceOf(
+            val sources = listOf<suspend () -> Lyrics?>(
+                { RemoteSongs.lyrics(item)?.let { LrcParser.parse(it, LyricsSource.Remote) } },
                 { embedded(context, item) },
                 { folder?.let { f -> runCatching { inFolder(context, item, f) }.onFailure { Log.w("Lyrics", "Lyrics folder", it) }.getOrNull() } },
                 { sidecar(context, item) },
@@ -139,6 +143,12 @@ object LyricsRepository {
         memory.put(key, lyrics)
         noneOnline -= key
         return true
+    }
+
+    /** A song's lyrics as text, for another device; null if there are none. */
+    suspend fun asText(context: Context, song: Song): String? {
+        val settings = SettingsRepository.current(context)
+        return (load(context, PlayerController.itemOf(song), settings.lyricsOnline, settings.lyricsFolder) as? LyricsState.Found)?.lyrics?.let(LrcParser::write)
     }
 
     /** Whether LRCLIB has already been asked for timed lyrics for [item], and had none. */

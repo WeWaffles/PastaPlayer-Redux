@@ -3,11 +3,14 @@ package com.rigatoni534.pastaplayer.settings
 import com.rigatoni534.pastaplayer.music.ArtistNames
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -78,7 +81,7 @@ data class AppSettings(
     val dynamicColor: Boolean = true,
     val seedColor: Int = SeedColors.first(),
     val colorStyle: ColorStyle = ColorStyle.Expressive,
-    /** Google Fonts family name, or null for the system font. */
+    /** Google Fonts family name, "System font" for the device's own, or null for the one the app comes with. */
     val fontName: String? = null,
     /** Pure black backgrounds in dark mode (saves battery on OLED screens). */
     val amoled: Boolean = false,
@@ -177,7 +180,11 @@ val SuggestedFonts = listOf(
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-object SettingsRepository {
+/** A setting as other devices get it: its name, what it is (null: nothing picked) and when it was last changed. */
+data class SyncedSetting(val name: String, val value: Any?, val changed: Long)
+
+/** The settings, as they're stored. */
+class SettingsStore(private val data: DataStore<Preferences>) {
     private val THEME = stringPreferencesKey("theme_mode")
     private val DYNAMIC = booleanPreferencesKey("dynamic_color")
     private val SEED = intPreferencesKey("seed_color")
@@ -269,56 +276,122 @@ object SettingsRepository {
         )
     }
 
-    fun flow(context: Context): Flow<AppSettings> =
-        context.applicationContext.dataStore.data.map(::read).distinctUntilChanged()
+    val flow: Flow<AppSettings> get() = data.data.map(::read).distinctUntilChanged()
+
+    suspend fun update(now: Long = System.currentTimeMillis(), transform: (AppSettings) -> AppSettings) {
+        data.edit { p ->
+            val old = read(p)
+            val new = transform(old)
+            val before = mutablePreferencesOf().also { write(it, old) }
+            write(p, new)
+            for (k in Synced) if (p[k] != before[k]) p[changedKey(k)] = maxOf(now, (p[changedKey(k)] ?: 0L) + 1)
+        }
+    }
+
+    /** Everything that other devices should have too. */
+    suspend fun synced(): List<SyncedSetting> {
+        val p = data.data.first()
+        val all = mutablePreferencesOf().also { write(it, read(p)) }
+        return Synced.map { SyncedSetting(it.name, all[it], p.changed(it, all[it])) }
+    }
+
+    /** Takes in another device's settings: whichever was changed last wins. Says whether anything changed here. */
+    suspend fun merge(theirs: List<SyncedSetting>): Boolean {
+        var news = false
+        data.edit { p ->
+            val mine = mutablePreferencesOf().also { write(it, read(p)) }
+            for (s in theirs) {
+                val key = Synced.firstOrNull { it.name == s.name } ?: continue
+                if (s.changed <= p.changed(key, mine[key]) || !p.put(key, s.value)) continue
+                p[changedKey(key)] = s.changed
+                news = true
+            }
+        }
+        return news
+    }
+
+    /** From before changes were noted: anything that isn't the way it came was picked at some point. */
+    private fun Preferences.changed(key: Preferences.Key<*>, value: Any?): Long = this[changedKey(key)] ?: if (value != Defaults[key]) 1L else 0L
+
+    private fun changedKey(key: Preferences.Key<*>) = longPreferencesKey("changed:" + key.name)
+
+    /** Sets [key] to a [value] of the kind it should be; false if it's something else. */
+    @Suppress("UNCHECKED_CAST")
+    private fun MutablePreferences.put(key: Preferences.Key<*>, value: Any?): Boolean {
+        val same = Defaults[key]
+        when {
+            value == null -> if (key == FONT) remove(key) else return false
+            same is Boolean && value is Boolean -> this[key as Preferences.Key<Boolean>] = value
+            same is Int && value is Number -> this[key as Preferences.Key<Int>] = value.toInt()
+            same is Float && value is Number -> this[key as Preferences.Key<Float>] = value.toFloat()
+            (same is String || key == FONT) && value is String -> this[key as Preferences.Key<String>] = value
+            else -> return false
+        }
+        return true
+    }
+
+    private val Defaults = mutablePreferencesOf().also { write(it, AppSettings()) }
+
+    /** All of them but the lyrics folder, which is a place on one device. */
+    private val Synced: List<Preferences.Key<*>> = Defaults.asMap().keys.filter { it != LYRICS_FOLDER } + FONT
+
+    private fun write(p: MutablePreferences, new: AppSettings) {
+        p[THEME] = new.themeMode.name
+        p[DYNAMIC] = new.dynamicColor
+        p[SEED] = new.seedColor
+        p[STYLE] = new.colorStyle.name
+        if (new.fontName == null) p.remove(FONT) else p[FONT] = new.fontName
+        p[AMOLED] = new.amoled
+        p[CONTRAST] = new.contrast
+        p[ULTRA] = new.ultraExpressive
+        p[ULTRA_MAX] = new.ultraMax
+        p[SMART_EXPRESSIVE] = new.smartExpressive
+        p[LIQUID_GLASS] = new.liquidGlass
+        p[GLASS_CLARITY] = new.glassClarity
+        p[GLASS_BLUR] = new.glassBlur
+        p[GLASS_BEND] = new.glassBend
+        p[GLASS_RAINBOW] = new.glassRainbow
+        p[GLASS_SHAPES] = new.glassShapes
+        p[GLASS_HOME] = new.glassHome
+        p[GLASS_PAGES] = new.glassPages
+        p[GLASS_TAB_BAR] = new.glassTabBar
+        p[GLASS_POPUPS] = new.glassPopups
+        p[GLASS_HIGHLIGHTS] = new.glassHighlights
+        p[FAITHFUL_GLASS] = new.faithfulGlass
+        p[FAITHFUL_EXPRESSIVE] = new.faithfulExpressive
+        p[SONG_BACKGROUND] = new.songBackground.name
+        p[SONG_BACKGROUND_STRENGTH] = new.songBackgroundStrength
+        p[SONG_COLORS] = new.songColors
+        p[LYRICS_ONLINE] = new.lyricsOnline
+        p[LYRICS_BLUR] = new.lyricsBlur
+        p[LYRICS_GLOW] = new.lyricsGlow
+        p[LYRICS_SIZE] = new.lyricsSize
+        if (new.lyricsFolder != null) p[LYRICS_FOLDER] = new.lyricsFolder else p.remove(LYRICS_FOLDER)
+        p[LYRICS_ON_COVER] = new.lyricsOnCover
+        p[LYRICS_LISTEN] = new.lyricsListen
+        p[SQUIGGLE_BEAT] = new.squiggleBeat
+        p[ARTIST_SEPARATORS] = new.artistSeparators
+        p[COOL_NOW_PLAYING] = new.coolNowPlaying
+        p[SNOWFALL] = new.snowfall
+        p[SNOW_PILE] = new.snowPile
+        p[SNOW_KEEP] = new.snowKeep
+        p[SNOW_STICK] = new.snowStick
+        p[SNOW_SPEED] = new.snowSpeed
+        p[SNOW_RATE] = new.snowRate
+    }
+}
+
+object SettingsRepository {
+    @Volatile private var store: SettingsStore? = null
+
+    fun store(context: Context): SettingsStore = store ?: synchronized(this) { store ?: SettingsStore(context.applicationContext.dataStore).also { store = it } }
+
+    fun flow(context: Context): Flow<AppSettings> = store(context).flow
 
     suspend fun current(context: Context): AppSettings = flow(context).first()
 
     suspend fun update(context: Context, transform: (AppSettings) -> AppSettings) {
-        context.applicationContext.dataStore.edit { p ->
-            val new = transform(read(p))
-            p[THEME] = new.themeMode.name
-            p[DYNAMIC] = new.dynamicColor
-            p[SEED] = new.seedColor
-            p[STYLE] = new.colorStyle.name
-            if (new.fontName == null) p.remove(FONT) else p[FONT] = new.fontName
-            p[AMOLED] = new.amoled
-            p[CONTRAST] = new.contrast
-            p[ULTRA] = new.ultraExpressive
-            p[ULTRA_MAX] = new.ultraMax
-            p[SMART_EXPRESSIVE] = new.smartExpressive
-            p[LIQUID_GLASS] = new.liquidGlass
-            p[GLASS_CLARITY] = new.glassClarity
-            p[GLASS_BLUR] = new.glassBlur
-            p[GLASS_BEND] = new.glassBend
-            p[GLASS_RAINBOW] = new.glassRainbow
-            p[GLASS_SHAPES] = new.glassShapes
-            p[GLASS_HOME] = new.glassHome
-            p[GLASS_PAGES] = new.glassPages
-            p[GLASS_TAB_BAR] = new.glassTabBar
-            p[GLASS_POPUPS] = new.glassPopups
-            p[GLASS_HIGHLIGHTS] = new.glassHighlights
-            p[FAITHFUL_GLASS] = new.faithfulGlass
-            p[FAITHFUL_EXPRESSIVE] = new.faithfulExpressive
-            p[SONG_BACKGROUND] = new.songBackground.name
-            p[SONG_BACKGROUND_STRENGTH] = new.songBackgroundStrength
-            p[SONG_COLORS] = new.songColors
-            p[LYRICS_ONLINE] = new.lyricsOnline
-            p[LYRICS_BLUR] = new.lyricsBlur
-            p[LYRICS_GLOW] = new.lyricsGlow
-            p[LYRICS_SIZE] = new.lyricsSize
-            if (new.lyricsFolder != null) p[LYRICS_FOLDER] = new.lyricsFolder else p.remove(LYRICS_FOLDER)
-            p[LYRICS_ON_COVER] = new.lyricsOnCover
-            p[LYRICS_LISTEN] = new.lyricsListen
-            p[SQUIGGLE_BEAT] = new.squiggleBeat
-            p[ARTIST_SEPARATORS] = new.artistSeparators
-            p[COOL_NOW_PLAYING] = new.coolNowPlaying
-            p[SNOWFALL] = new.snowfall
-            p[SNOW_PILE] = new.snowPile
-            p[SNOW_KEEP] = new.snowKeep
-            p[SNOW_STICK] = new.snowStick
-            p[SNOW_SPEED] = new.snowSpeed
-            p[SNOW_RATE] = new.snowRate
-        }
+        store(context).update(transform = transform)
+        com.rigatoni534.pastaplayer.sync.Sync.nudge()
     }
 }

@@ -77,6 +77,22 @@ class PcPlayerTest {
         assertEquals("b", ui { player.currentMediaItem?.mediaId })
     }
 
+    @Test fun changesOutputWithoutLosingItsPlace() {
+        play(song("a", 3.0), song("b"))
+        waitFor("a second in") { player.currentPosition > 1_000 }
+        // One that isn't there will do: it plays on the PC's own then.
+        ui { player.output("Not a real output") }
+        assertTrue(ui { player.currentPosition } in 1_000..1_700)
+        assertTrue(ui { player.isPlaying })
+        waitFor("going on") { player.currentPosition > 1_800 }
+        ui { player.playWhenReady = false }
+        val at = ui { player.currentPosition }
+        ui { player.output(null) }
+        Thread.sleep(300)
+        assertEquals(at.toDouble(), ui { player.currentPosition }.toDouble(), 60.0)
+        assertEquals(listOf("a:$start"), heard.toList())
+    }
+
     @Test fun repeatsAll() {
         ui { player.repeatMode = Player.REPEAT_MODE_ALL }
         play(song("a"), song("b"))

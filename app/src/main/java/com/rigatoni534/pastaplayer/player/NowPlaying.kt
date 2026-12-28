@@ -2,6 +2,12 @@
 
 package com.rigatoni534.pastaplayer.player
 
+import com.kyant.backdrop.Backdrop
+import androidx.compose.ui.graphics.RectangleShape
+import com.rigatoni534.pastaplayer.ui.rememberFrost
+import com.rigatoni534.pastaplayer.ui.frosted
+import com.rigatoni534.pastaplayer.ui.LocalFrost
+import com.rigatoni534.pastaplayer.ui.FrostTint
 import com.rigatoni534.pastaplayer.ui.Look
 import com.rigatoni534.pastaplayer.ui.isSoft
 import com.rigatoni534.pastaplayer.ui.pageBackdrop
@@ -19,6 +25,11 @@ import com.kyant.backdrop.highlight.Highlight
 import android.content.ContentUris
 import android.provider.MediaStore
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -92,6 +103,8 @@ import com.rigatoni534.pastaplayer.lyrics.LyricsPane
 import com.rigatoni534.pastaplayer.lyrics.LyricsPrefs
 import com.rigatoni534.pastaplayer.lyrics.LyricsStage
 import com.rigatoni534.pastaplayer.lyrics.rememberLyrics
+import com.rigatoni534.pastaplayer.sync.OutputChip
+import com.rigatoni534.pastaplayer.sync.PlayOnSheet
 import com.rigatoni534.pastaplayer.music.AlbumArt
 import com.rigatoni534.pastaplayer.music.ShortNames
 import com.rigatoni534.pastaplayer.music.formatDuration
@@ -190,6 +203,7 @@ private fun PlayerContent(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Lon
     val playing = PlayerController.isPlaying
     var showQueue by remember { mutableStateOf(false) }
     var showTimer by remember { mutableStateOf(false) }
+    var showOutput by remember { mutableStateOf(false) }
 
     // Everything the glass on top bends: the background, snow, cover and lyrics, recorded as one.
     val glass = LocalLiquidGlass.current
@@ -203,6 +217,11 @@ private fun PlayerContent(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Lon
     }
     val behind: com.kyant.backdrop.Backdrop = if (plain.isSoft && LocalWide.current) plain else all
     val clearControls = glass != null && !GlassLook.style.faithful
+    // Without glass, the lyrics show through the bar and the controls, frosted. In a wide window nothing's
+    // under those but the background, which is a blur already.
+    val frosty = rememberFrost()
+    val frost = frosty.takeIf { !LocalWide.current }
+    val solidity = if (glass != null) 1f else if (frosty != null) FrostTint else 0.86f
 
     val loader = rememberLyrics(item, prefs.lyrics)
     // The next song's cover too, so it's sharp from the start.
@@ -289,7 +308,7 @@ private fun PlayerContent(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Lon
         val drag = remember { Animatable(0f) }
 
         // ---- Behind the glass ----
-        Box(Modifier.fillMaxSize().then(if (glass != null) (if (behind === all) Modifier.layerBackdrop(all) else Modifier.pageBackdrop(behind)).pageFloor() else Modifier)) {
+        Box(Modifier.fillMaxSize().then(if (glass != null) (if (behind === all) Modifier.layerBackdrop(all) else Modifier.pageBackdrop(behind)).pageFloor() else if (frost != null) Modifier.layerBackdrop(frost).pageFloor() else Modifier)) {
             PlayerBackground(item.cover, playing && sheet.covering, look = pools)
             if (snow != null) {
                 FallingSnow(
@@ -329,11 +348,12 @@ private fun PlayerContent(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Lon
                 CompositionLocalProvider(LocalDensity provides if (wide) Density(density.density, density.fontScale * 1.3f) else density) {
                     LyricsPane(
                         loader, prefs.lyrics, stage,
-                        top = with(density) { barBottom.toDp() },
+                        // While the phone turns, the screen has its new size before anything has its new place.
+                        top = with(density) { barBottom.coerceAtLeast(0).toDp() },
                         // On their own side there's no cover above the first line, but it starts further down.
                         cover = if (wide) with(density) { (screenH * 0.22f).toDp() } else smallDp + 36.dp,
-                        bottom = if (wide) 0.dp else with(density) { (screenH - cardTop).toDp() },
-                        behindControls = clearControls || wide,
+                        bottom = if (wide) 0.dp else with(density) { (screenH - cardTop).coerceAtLeast(0).toDp() },
+                        behindControls = clearControls || wide || frost != null,
                         modifier = Modifier.fillMaxSize().padding(
                             start = if (wide) with(density) { (beside.center.x + card / 2).toDp() } + 32.dp else 0.dp,
                             end = if (wide) 32.dp else 0.dp,
@@ -351,7 +371,7 @@ private fun PlayerContent(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Lon
         // ---- The glass ----
         CompositionLocalProvider(LocalLiquidGlass provides if (glass != null) behind else null) {
             TopBar(
-                item, sheet, onOpenAlbum, onQueue = { showQueue = true }.takeIf { queueRoom == 0 || lyricsOpen },
+                item, frost, sheet, onOpenAlbum, onQueue = { showQueue = true }.takeIf { queueRoom == 0 || lyricsOpen },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .onGloballyPositioned { barBottom = it.positionIn(sheet).bottom.toInt() }
@@ -372,7 +392,7 @@ private fun PlayerContent(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Lon
                         }
                         .then(
                             if (clearControls) Modifier.glassOver(behind, RoundedCornerShape(38.dp), c.surfaceContainer, tintAlpha = 0.42f, blur = 12.dp, refraction = 24.dp, sheen = true)
-                            else Modifier.background(c.surfaceContainer.copy(alpha = if (glass != null) 1f else 0.86f), RoundedCornerShape(38.dp)),
+                            else Modifier.frosted(frost, RoundedCornerShape(38.dp), c.surfaceContainer, plain = solidity),
                         )
                         .clip(RoundedCornerShape(38.dp)),
                 ) { QueueList(Modifier.padding(top = 18.dp), small = true) }
@@ -392,7 +412,7 @@ private fun PlayerContent(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Lon
                             clearControls -> Modifier.glassOver(
                                 behind, RoundedCornerShape(38.dp), c.surfaceContainer, tintAlpha = 0.42f, blur = 12.dp, refraction = 24.dp, sheen = true,
                             )
-                            else -> Modifier.background(c.surfaceContainer.copy(alpha = if (glass != null) 1f else 0.86f), RoundedCornerShape(38.dp))
+                            else -> Modifier.frosted(frost, RoundedCornerShape(38.dp), c.surfaceContainer, plain = solidity)
                         },
                     )
                     .clip(RoundedCornerShape(38.dp))
@@ -406,7 +426,7 @@ private fun PlayerContent(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Lon
                 }
                 Spacer(Modifier.height(10.dp))
                 Column(Modifier.appearsWith(sheet, 0.3f, 0.85f, rise = 28f)) {
-                    SeekBar(item, prefs.beat, onTimer = { showTimer = true })
+                    SeekBar(item, prefs.beat, onTimer = { showTimer = true }, onOutput = { showOutput = true })
                     Spacer(Modifier.height(6.dp))
                     PlaybackControls()
                     VolumeBar(Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -416,6 +436,7 @@ private fun PlayerContent(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Lon
     }
     if (showQueue) QueueSheet(onDismiss = { showQueue = false })
     if (showTimer) SleepTimerSheet(onDismiss = { showTimer = false })
+    if (showOutput) PlayOnSheet(onDismiss = { showOutput = false })
 }
 
 /** Each song's place in the lyrics; the cover drops in from above for the next song. */
@@ -441,7 +462,7 @@ private fun androidx.compose.ui.layout.LayoutCoordinates.positionIn(sheet: Playe
  * queue. Lyrics slide under it. No corners and no outline, just the glass's bent bottom edge.
  */
 @Composable
-private fun TopBar(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Long) -> Unit, onQueue: (() -> Unit)?, modifier: Modifier) {
+private fun TopBar(item: MediaItem, frost: Backdrop?, sheet: PlayerSheet, onOpenAlbum: (Long) -> Unit, onQueue: (() -> Unit)?, modifier: Modifier) {
     val c = MaterialTheme.colorScheme
     val glass = LocalLiquidGlass.current
     // On a PC it's the window's title bar too, with its buttons at the end.
@@ -458,7 +479,7 @@ private fun TopBar(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Long) -> U
                 }
                 .then(
                     if (glass != null) Modifier.glassOver(glass, RoundedCornerShape(0.dp), c.surfaceContainer, tintAlpha = 0.34f, blur = 10.dp, refraction = 24.dp, highlight = Highlight(alpha = 0f))
-                    else Modifier.background(c.surfaceContainer.copy(alpha = 0.86f)),
+                    else Modifier.frosted(frost, RectangleShape, c.surfaceContainer, plain = if (LocalFrost.current) FrostTint else 0.86f),
                 ),
         )
         Box(
@@ -472,10 +493,15 @@ private fun TopBar(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Long) -> U
         ) {
             Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 IconButton(onClick = { sheet.close() }) { Icon(painterResource(R.drawable.ms_keyboard_arrow_down), "Close player") }
-                if (LyricsMode.open) IconButton(onClick = { LyricsMode.full = true }) { Icon(painterResource(R.drawable.ms_fullscreen), "Full screen lyrics") }
             }
-            // In the middle of the screen, with the same room on both sides: that of the two buttons on the right.
-            Column(Modifier.fillMaxWidth().padding(start = 112.dp + TitleBar.buttons, end = 112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val lyricsOn = LyricsMode.open
+            // In the middle of the screen, with the same room on both sides: that of the buttons on the right. With
+            // the lyrics open there's one more, and on a phone the title moves over for it.
+            val roomy = LocalWide.current || windowed
+            val move = MaterialTheme.motionScheme.defaultSpatialSpec<Dp>()
+            val right by animateDpAsState(if (!lyricsOn) 112.dp else if (roomy) 174.dp else 166.dp, move, label = "titleRight")
+            val left by animateDpAsState(if (!lyricsOn) 112.dp else if (roomy) 174.dp else 58.dp, move, label = "titleLeft")
+            Column(Modifier.fillMaxWidth().padding(start = left.coerceAtLeast(0.dp) + TitleBar.buttons, end = right.coerceAtLeast(0.dp)), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Now playing", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant, maxLines = 1)
                 val album = item.mediaMetadata.albumTitle?.toString()
                 if (album != null) {
@@ -491,8 +517,10 @@ private fun TopBar(item: MediaItem, sheet: PlayerSheet, onOpenAlbum: (Long) -> U
                     }
                 }
             }
-            val lyricsOn = LyricsMode.open
-            Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(if (lyricsOn && !roomy) 6.dp else 14.dp)) {
+                AnimatedVisibility(lyricsOn, enter = fadeIn() + scaleIn(MaterialTheme.motionScheme.defaultSpatialSpec()), exit = fadeOut() + scaleOut()) {
+                    IconButton(onClick = { LyricsMode.full = true }) { Icon(painterResource(R.drawable.ms_fullscreen), "Full screen lyrics") }
+                }
                 if (lyricsOn) FilledTonalIconButton(onClick = { LyricsMode.open = false }) { Icon(painterResource(R.drawable.ms_lyrics), "Hide lyrics") }
                 else IconButton(onClick = { LyricsMode.open = true }) { Icon(painterResource(R.drawable.ms_lyrics), "Show lyrics") }
                 if (onQueue != null) IconButton(onClick = onQueue) { Icon(painterResource(R.drawable.ms_queue_music), "Up next") }
@@ -601,7 +629,7 @@ private fun CoverArt(
 }
 
 @Composable
-private fun SeekBar(item: MediaItem, beat: Boolean, onTimer: () -> Unit) {
+private fun SeekBar(item: MediaItem, beat: Boolean, onTimer: () -> Unit, onOutput: () -> Unit) {
     val position by PlayerController.rememberPosition()
     val duration = PlayerController.duration.coerceAtLeast(1L)
     // While dragging, the bar follows the finger; the song only jumps when you let go.
@@ -627,6 +655,7 @@ private fun SeekBar(item: MediaItem, beat: Boolean, onTimer: () -> Unit) {
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
             Text(formatDuration((fraction * duration).toLong()), style = style, color = muted, modifier = Modifier.weight(1f))
             SleepTimerChip(onTimer)
+            OutputChip(onOutput)
             Text(formatDuration(PlayerController.duration), style = style, color = muted, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
         }
     }

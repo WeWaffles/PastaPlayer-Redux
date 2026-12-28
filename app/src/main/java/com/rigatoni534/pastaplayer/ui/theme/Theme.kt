@@ -70,9 +70,10 @@ fun PastaPlayerTheme(
     }
     // Song changes (and theme changes) fade from one set of colours to the next.
     val colorScheme = blendInto(targetScheme)
-    val font = settings.fontName?.let { rememberGoogleFont(it) } ?: DefaultFontFamily
-    val typography = remember(font) {
-        font?.let { Typography(fontFamily = it) } ?: Typography()
+    val picked = settings.fontName
+    val font = if (picked == null || picked == SystemFontName) SystemFontFamily else rememberGoogleFont(picked)
+    val typography = remember(font, picked == null) {
+        if (picked == null) FlexTypography else font?.let { Typography(fontFamily = it) } ?: Typography()
     }
 
     val ultra = (settings.ultraExpressive || settings.ultraMax) && !byTheBook

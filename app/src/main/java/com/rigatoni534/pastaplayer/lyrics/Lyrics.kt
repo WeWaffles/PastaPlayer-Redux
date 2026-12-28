@@ -48,6 +48,7 @@ enum class LyricsSource(val label: String) {
     Sidecar("From a .lrc file"),
     Folder("From your lyrics folder"),
     Online("From LRCLIB"),
+    Remote("From your other device"),
 }
 
 data class Lyrics(
@@ -171,6 +172,24 @@ object LrcParser {
         val end = sorted.takeLastWhile { it.isBreak }.firstOrNull { it.startMs > lines.last().startMs }?.startMs
         return Lyrics(lines, synced = true, source = source, endMs = end)
     }
+
+    /** [lyrics] as LRC again: [parse] makes the same of it. */
+    fun write(lyrics: Lyrics): String = buildString {
+        if (!lyrics.synced) {
+            lyrics.lines.forEach { append(it.text).append('\n') }
+            return@buildString
+        }
+        for (l in lyrics.lines) {
+            append('[').append(time(l.startMs)).append(']')
+            if (l.second) append("v2: ")
+            if (l.words.isEmpty()) append(l.text) else l.words.forEach { append('<').append(time(it.startMs)).append('>').append(it.text) }
+            append('\n')
+            l.endMs?.let { append('[').append(time(it)).append("]\n") }
+        }
+        lyrics.endMs?.let { append('[').append(time(it)).append("]\n") }
+    }
+
+    private fun time(ms: Long) = "%02d:%02d.%03d".format(java.util.Locale.ROOT, ms / 60_000, ms / 1000 % 60, ms % 1000)
 
     /** Adds a break before the first line if it starts late, and collapses runs of blank lines. */
     private fun withBreaks(lines: List<LyricLine>): List<LyricLine> {

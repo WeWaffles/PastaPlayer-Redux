@@ -12,6 +12,7 @@ import androidx.media3.common.Tracks
 import com.rigatoni534.pastaplayer.lyrics.LyricsRepository
 import com.rigatoni534.pastaplayer.stats.ListeningRecorder
 import android.os.Bundle
+import android.os.PowerManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.media.audiofx.AudioEffect
@@ -30,7 +31,14 @@ import com.rigatoni534.pastaplayer.integrations.NowPlayingLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.rigatoni534.pastaplayer.sync.RemoteSongs
+import com.rigatoni534.pastaplayer.sync.Sync
 
 /**
  * Plays music in the background. Media3 gives it the playback notification, lock-screen and
@@ -52,6 +60,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(RemoteSongs.sources(this)))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 /* handleAudioFocus = */ true,
@@ -91,6 +100,36 @@ class PlaybackService : MediaSessionService() {
                 Tempo.fromPlayer(player.currentMediaItem?.mediaId, tracks)
             }
         })
+        LivePlayer.now = player
+        Outputs.apply()
+        // Other devices can reach this one while music plays, and a while after (see Sync).
+        player.addListener(object : Player.Listener {
+            private var letGo: Job? = null
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                letGo?.cancel()
+                if (isPlaying) Sync.hold(this@PlaybackService, "music")
+                else letGo = scope.launch {
+                    delay(10 * 60_000L)
+                    Sync.release("music")
+                }
+            }
+        })
+        // Paused here because it went on on the TV, which still gets the songs from here: don't fall asleep.
+        val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pastaplayer:lending").apply { setReferenceCounted(false) }
+        scope.launch {
+            try {
+                Sync.lending.collectLatest { on ->
+                    triggerNotificationUpdate()
+                    while (on) {
+                        awake.acquire(2 * 60_000L)
+                        delay(60_000)
+                    }
+                    awake.release()
+                }
+            } finally {
+                awake.release()
+            }
+        }
         SleepTimer.attach(player)
         listening = ListeningRecorder(this, player, scope).also { it.start() }
         pastaboard = NowPlayingLink(this, player, scope).also { it.start() }
@@ -99,15 +138,23 @@ class PlaybackService : MediaSessionService() {
         sendBroadcast(effectsIntent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION, player.audioSessionId))
     }
 
+    /** In the foreground while music plays, as usual, and while another device plays songs from here. */
+    @OptIn(UnstableApi::class)
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) =
+        super.onUpdateNotification(session, startInForegroundRequired || Sync.lending.value)
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     /** Swiped away from recents: keep playing if music is on, otherwise stop. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player
+        if (Sync.lending.value) return
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
+        LivePlayer.now = null
+        Sync.release("music")
         SleepTimer.detach()
         listening?.stop()
         listening = null

@@ -26,6 +26,7 @@ class PlaybackService private constructor() {
                         Tempo.fromPlayer(player.currentMediaItem?.mediaId, tracks)
                     }
                 })
+                LivePlayer.now = player
                 SleepTimer.attach(player)
                 Discord.attach(player)
                 ListeningRecorder(Context.app, player, scope).also { it.start() }

@@ -7,6 +7,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.unit.Density
@@ -21,9 +23,14 @@ import java.awt.event.MouseEvent
 
 internal val hasTray: Boolean by lazy { runCatching { SystemTray.isSupported() }.getOrDefault(false) }
 
-/** PastaPlayer's icon by the clock, while its window is away. Clicking it brings the window back. */
+/**
+ * PastaPlayer's icon by the clock, for as long as the app is open. Clicking it shows the mini player
+ * ([onMini]). [away] is whether the window's been put away, so there's only this to get it back with.
+ */
 @Composable
-internal fun PcTray(onOpen: () -> Unit, onQuit: () -> Unit) {
+internal fun PcTray(away: Boolean, onMini: () -> Unit, onOpen: () -> Unit, onQuit: () -> Unit) {
+    val mini by rememberUpdatedState(onMini)
+    var there by remember { mutableStateOf(true) }
     val open by rememberUpdatedState(onOpen)
     val quit by rememberUpdatedState(onQuit)
     val picture = appIcon()
@@ -47,23 +54,25 @@ internal fun PcTray(onOpen: () -> Unit, onQuit: () -> Unit) {
             }
             addMouseListener(object : MouseAdapter() {
                 override fun mouseClicked(e: MouseEvent) {
-                    if (e.button == MouseEvent.BUTTON1) open()
+                    if (e.button == MouseEvent.BUTTON1) mini()
                 }
             })
         }
     }
     DisposableEffect(icon) {
-        // Without an icon there'd be no way back.
-        if (runCatching { SystemTray.getSystemTray().add(icon) }.isFailure) open()
-        else {
-            // Windows tucks new icons away behind an arrow, so say where it went, once.
-            val prefs = Context.app.getSharedPreferences("window", Context.MODE_PRIVATE)
-            if (!prefs.getBoolean("trayTold", false)) {
-                prefs.edit().putBoolean("trayTold", true).apply()
-                icon.displayMessage("PastaPlayer is still here", "Click its icon by the clock to open it again.", TrayIcon.MessageType.NONE)
-            }
-        }
+        there = runCatching { SystemTray.getSystemTray().add(icon) }.isSuccess
         onDispose { SystemTray.getSystemTray().remove(icon) }
+    }
+    LaunchedEffect(away, there) {
+        if (!away) return@LaunchedEffect
+        // Without an icon there'd be no way back.
+        if (!there) return@LaunchedEffect open()
+        // Windows tucks new icons away behind an arrow, so say where it went, once.
+        val prefs = Context.app.getSharedPreferences("window", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("trayTold", false)) {
+            prefs.edit().putBoolean("trayTold", true).apply()
+            icon.displayMessage("PastaPlayer is still here", "Click its icon by the clock for the mini player.", TrayIcon.MessageType.NONE)
+        }
     }
     val song = PlayerController.current?.mediaMetadata?.title?.toString()
     val playing = PlayerController.isPlaying

@@ -2,7 +2,10 @@ package com.rigatoni534.pastaplayer.ui.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.googlefonts.Font
 import androidx.compose.ui.text.googlefonts.GoogleFont
@@ -28,5 +31,9 @@ private fun googleFontFamily(name: String): FontFamily {
 @Composable
 fun rememberGoogleFont(name: String): FontFamily = remember(name) { googleFontFamily(name) }
 
-/** The family used when none is picked: the phone's own. */
-val DefaultFontFamily: FontFamily? = null
+/** The phone's own font. */
+val SystemFontFamily: FontFamily? = null
+
+/** One cut of the font the app comes with. */
+internal fun flexFont(weight: FontWeight, style: FontStyle, cut: FontVariation.Settings): Font =
+    Font(R.font.google_sans_flex, weight, style, variationSettings = cut)

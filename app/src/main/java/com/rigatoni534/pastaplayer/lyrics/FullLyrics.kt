@@ -69,7 +69,16 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.media3.common.MediaItem
+import com.rigatoni534.pastaplayer.Device
 import com.rigatoni534.pastaplayer.R
 import com.rigatoni534.pastaplayer.player.artist
 import com.rigatoni534.pastaplayer.player.cover
@@ -88,7 +97,8 @@ import kotlinx.coroutines.delay
  * The lyrics with the whole screen to themselves (the phone on its side, a PC's window filling its
  * screen), one line at a time, as big as it goes. How a line looks and moves comes from the song: how
  * loud it is there, how hard the beat hits, how fast it's sung and what it says ([feelOf]). A tap (or
- * the mouse) shows the controls for a moment; back leaves.
+ * the mouse) shows the controls for a moment; back leaves. On the TV, OK plays and pauses, and any
+ * other button of the remote shows what's on.
  */
 @Composable
 fun FullLyrics(playerOpen: Boolean, prefs: LyricsPrefs, onLyricsFolder: (String) -> Unit) {
@@ -126,10 +136,21 @@ private fun FullScreen(item: MediaItem, prefs: LyricsPrefs, onLyricsFolder: (Str
                 delay(2_600)
                 controls = false
             }
+            val remote = remember { FocusRequester() }
+            if (Device.isTv) LaunchedEffect(Unit) { runCatching { remote.requestFocus() } }
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Color(0xFF060607))
+                    .then(
+                        if (!Device.isTv) Modifier else Modifier.focusRequester(remote).onPreviewKeyEvent {
+                            if (it.type == KeyEventType.KeyDown && it.key != Key.Back) {
+                                controls = true
+                                touched++
+                            }
+                            false
+                        },
+                    )
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
@@ -142,7 +163,7 @@ private fun FullScreen(item: MediaItem, prefs: LyricsPrefs, onLyricsFolder: (Str
                             }
                         }
                     }
-                    .clickable(remember { MutableInteractionSource() }, indication = null) { controls = !controls || !words },
+                    .clickable(remember { MutableInteractionSource() }, indication = null) { if (Device.isTv) PlayerController.toggle() else controls = !controls || !words },
             ) {
                 PlayerBackground(item.cover, playing)
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f)))
@@ -151,7 +172,7 @@ private fun FullScreen(item: MediaItem, prefs: LyricsPrefs, onLyricsFolder: (Str
                     transitionSpec = { fadeIn(tween(500, delayMillis = 120)).togetherWith(fadeOut(tween(260))) },
                     label = "fullLyrics",
                 ) { FullSong(it, prefs, current = it.mediaId == item.mediaId, onLyricsFolder) { synced -> words = synced } }
-                AnimatedVisibility(controls || !words, Modifier.fillMaxSize(), enter = fadeIn(tween(180)), exit = fadeOut(tween(420))) { Controls(item) }
+                AnimatedVisibility(controls || !words, Modifier.fillMaxSize().focusProperties { canFocus = !Device.isTv }, enter = fadeIn(tween(180)), exit = fadeOut(tween(420))) { Controls(item) }
             }
         }
     }
@@ -162,6 +183,8 @@ private fun FullSong(item: MediaItem, prefs: LyricsPrefs, current: Boolean, onLy
     val loader = rememberLyrics(item, prefs)
     val found = (loader.state as? LyricsState.Found)?.lyrics?.takeIf { it.synced }
     if (current) LaunchedEffect(found != null) { onSynced(found != null) }
+    // The TV has nothing else to show here, so it goes back to the player.
+    if (current && Device.isTv && found == null && loader.state !is LyricsState.Loading) LaunchedEffect(Unit) { LyricsMode.full = false }
     if (found == null) {
         // Still looking, nothing found, or words without times: the usual lyrics, big.
         val density = LocalDensity.current
@@ -236,29 +259,31 @@ private fun Words(item: MediaItem, synced: CarbonaraLyrics, position: State<Long
 private fun Controls(item: MediaItem) {
     val cut = WindowInsets.displayCutout.asPaddingValues()
     val way = LocalLayoutDirection.current
-    val side = maxOf(cut.calculateStartPadding(way), cut.calculateEndPadding(way), 12.dp)
+    // TVs may cut off the edges, and are worked with the remote, so there these only show how things are.
+    val tv = Device.isTv
+    val side = maxOf(cut.calculateStartPadding(way), cut.calculateEndPadding(way), if (tv) 36.dp else 12.dp)
     Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.3f to Color.Transparent, 0.68f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f)),
-        ).padding(horizontal = side, vertical = 8.dp),
+        ).padding(horizontal = side, vertical = if (tv) 27.dp else 8.dp),
     ) {
         Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(item.artist, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { LyricsMode.full = false }) { Icon(painterResource(R.drawable.ms_fullscreen_exit), "Leave full screen") }
+            if (!tv) IconButton(onClick = { LyricsMode.full = false }) { Icon(painterResource(R.drawable.ms_fullscreen_exit), "Leave full screen") }
         }
         Row(
             Modifier.align(Alignment.BottomCenter).widthIn(max = 900.dp).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            IconButton(onClick = { PlayerController.previous() }) { Icon(painterResource(R.drawable.ms_skip_previous_fill), "Previous") }
+            if (!tv) IconButton(onClick = { PlayerController.previous() }) { Icon(painterResource(R.drawable.ms_skip_previous_fill), "Previous") }
             val playing = PlayerController.isPlaying
             IconButton(onClick = { PlayerController.toggle() }, modifier = Modifier.size(56.dp)) {
                 Icon(painterResource(if (playing) R.drawable.ms_pause_fill else R.drawable.ms_play_arrow_fill), if (playing) "Pause" else "Play", Modifier.size(38.dp))
             }
-            IconButton(onClick = { PlayerController.next() }) { Icon(painterResource(R.drawable.ms_skip_next_fill), "Next") }
+            if (!tv) IconButton(onClick = { PlayerController.next() }) { Icon(painterResource(R.drawable.ms_skip_next_fill), "Next") }
             val position by PlayerController.rememberPosition()
             val duration = PlayerController.duration.coerceAtLeast(1L)
             var dragging by remember { mutableStateOf<Float?>(null) }

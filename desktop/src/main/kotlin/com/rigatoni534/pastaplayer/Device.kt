@@ -19,6 +19,7 @@ import com.rigatoni534.pastaplayer.ui.glass.TextButton
 /** What the app is running on, for the few places that differ. */
 object Device {
     const val isPc = true
+    const val isTv = false
     const val name = "PC"
     val system: String get() = System.getProperty("os.name").let { if (it.startsWith("Mac")) "macOS" else it }
 }
