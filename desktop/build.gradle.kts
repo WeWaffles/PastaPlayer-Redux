@@ -340,9 +340,11 @@ val packageNative by tasks.registering(Runs::class) {
             "--name", "PastaPlayer", "--app-version", number, "--vendor", "rigatoni534", "--description", "A Material 3 Expressive music player",
         )
         exec.exec {
+            // For native/installer/overrides.wxi.
+            environment("PASTAPLAYER_ICON", file("icons/PastaPlayer.ico").path)
             if (onWindows) environment("PATH", rootProject.file("build/wix311").path + File.pathSeparator + System.getenv("PATH"))
             // The same id as ever: it's how Windows knows a new version replaces the old one.
-            commandLine(common + if (onWindows) listOf("--win-menu", "--win-shortcut", "--win-dir-chooser", "--win-per-user-install", "--win-upgrade-uuid", "6f0c2a5e-3b4d-4c1c-9a57-2f7d0e9b81c4") else listOf("--linux-shortcut"))
+            commandLine(common + if (onWindows) listOf("--resource-dir", file("native/installer").path, "--win-menu", "--win-shortcut", "--win-dir-chooser", "--win-per-user-install", "--win-upgrade-uuid", "6f0c2a5e-3b4d-4c1c-9a57-2f7d0e9b81c4") else listOf("--linux-shortcut"))
         }
     }
 }

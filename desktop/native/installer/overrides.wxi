@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The packager's own way to change things. Its icon for Windows' list of apps is the app itself, which packs all of it twice. -->
+<Include>
+  <?undef JpIcon ?>
+  <?define JpIcon = "$(env.PASTAPLAYER_ICON)" ?>
+</Include>
