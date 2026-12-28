@@ -152,6 +152,7 @@ app/src/main/java/com/rigatoni534/pastaplayer/
   ui/               Liquid glass, glass versions of the Material components, Smart Expressive,
                     predictive back, shapes
   ui/theme/         Material 3 Expressive theme, Ultra Expressive motion
+training/           How Carbonara-Sync's net and dictionary were made (not part of the app)
 release-notes/      Notes for each release, used by the release workflow
 .github/workflows/  The release workflow
 ```

@@ -120,3 +120,4 @@ sent to the others but never shown in the app. It needs 1b and 1c first.
       `PopupBlur` in `ui/glass/GlassComponents.kt`.
 - [ ] Carbonara-Sync is still weak on some songs whose .lrc times are far off. `drift()` in
       `lyrics/VoiceFit.kt` is the part that deals with those.
+      `training/README.md` has how to score a change, and how to teach the net again.
