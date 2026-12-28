@@ -305,6 +305,7 @@ val nativeApp by tasks.registering(Runs::class) {
             fs.copy { from(home.resolve("lib")) { include("fontconfig.bfc", "psfontj2d.properties", "tzdb.dat", "tzmappings") }; into(bin.resolve("lib")) }
         }
         else {
+            fs.copy { from(home.resolve("lib")) { include("libjawt.so", "libfreetype.so") }; into(bin) }
             fs.copy { from(bin) { include("*.so"); exclude("libskiko*") }; into(bin.resolve("lib")) }
             fs.copy { from(file("icons/PastaPlayer.png")); into(app.resolve("lib")) }
         }

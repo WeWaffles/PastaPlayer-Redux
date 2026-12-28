@@ -314,7 +314,9 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq xvfb imagemagick fakeroot binutils libgl1 libgl1-mesa-dri zlib1g-dev libfreetype-dev libasound2-dev \
-            libva2 libva-drm2 libdrm2 libudev1 libxrender1 libxtst6 libxi6 fontconfig
+            libva2 libva-drm2 libdrm2 libudev1 libxrender1 libxtst6 libxi6 fontconfig libegl1 libgles2 xdg-utils
+          # Where a desktop has its menu.
+          sudo mkdir -p /usr/share/desktop-directories /usr/share/applications /etc/xdg/menus/applications-merged
 
       - name: Test and pack it
         run: |
@@ -327,7 +329,7 @@ jobs:
             -cp "$jars/*" com.rigatoni534.pastaplayer.PcMainKt || true
           sleep 3
           rm -f desktop/native/linux/.lock
-          ls -l desktop/native/linux
+          grep -q "sun.awt.X11" desktop/native/linux/reachability-metadata.json || { echo "::error::The app didn't open on Java"; exit 1; }
           NATIVE_THREADS=4 bash ./gradlew --no-daemon :desktop:packageNative
           cp desktop/build/native/installer/*.deb "PastaPlayer-$VERSION-linux-arm64.deb"
           # For everything that isn't Debian or Ubuntu: unpack it and run PastaPlayer/bin/PastaPlayer.
