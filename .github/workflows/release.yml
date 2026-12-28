@@ -313,7 +313,8 @@ jobs:
       - name: Install what trying and packing it takes
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb imagemagick fakeroot binutils libgl1 libgl1-mesa-dri zlib1g-dev libfreetype-dev libasound2-dev
+          sudo apt-get install -yq xvfb imagemagick fakeroot binutils libgl1 libgl1-mesa-dri zlib1g-dev libfreetype-dev libasound2-dev \
+            libva2 libva-drm2 libdrm2 libudev1 libxrender1 libxtst6 libxi6 fontconfig
 
       - name: Test and pack it
         run: |
