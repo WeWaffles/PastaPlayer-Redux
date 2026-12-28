@@ -1,9 +1,9 @@
 {
-  "version": "1.0.0",
-  "name": "PastaPlayer for TV 1.0.0",
-  "notes": "PastaPlayer 1.0.0: on your phone, your PC and now your TV, all together.\n\n**PastaPlayer for Android TV**\n- A new app for TVs and Chromecasts with Google TV. It shows what's playing with the cover, the lyrics and big stretchy buttons for the remote, and can play your phone's or PC's songs on the TV.\n- Go over to the lyrics and they fill the screen. With nothing on, it shows how much you've listened, and opens your full statistics.\n- Get the file with **TV** in its name.\n\n**Sync**\n- Pair your phone, PC and TV with a six-digit code, and they share playlists, statistics, settings and what's playing. Carry on with a song on another device, right where it was.\n- Straight from one to the other over your own Wi-Fi, encrypted, with no account and no server. It's off until you turn it on in Settings → Sync, and you pick what's shared.\n\n**Lyrics**\n- **Carbonara-Sync 2.0** knows what words sound like before it's heard a single song, and lays all the lyrics over the whole song at once. It follows lyrics whose times drift off, too.\n- **Full screen lyrics**: one line at a time, as big as it goes, moving with the beat and how the song feels.\n\n**New**\n- **Playlists**, put in order by dragging.\n- **Pick where it plays**: another speaker, Bluetooth headphones or a paired device, mid-song.\n- **Google Sans Flex** is the app's own font now. Any Google Font or your device's own can replace it.\n- **Frosted glass** for the mini player, the bars and the player's controls.\n- Liquid glass popups are blurred until only the colors behind them are left.\n\n**On PC**\n- **Fully native.** The whole app is compiled to machine code now, with no Java inside.\n- Click the tray icon for a mini player. The icon stays there for as long as the app is open.\n- Previous, play and next stretch and push each other aside under the mouse.\n- Full screen stays put when you use another app.\n- A first version for **Linux on ARM64** (`.deb` and `.tar.gz`). It's brand new, so tell me how it goes.\n\n**Fixed**\n- The app could close by itself while opening, if a song was being counted right then.\n- Numbers in the statistics aren't cut off at the edge.",
+  "version": "1.0.1",
+  "name": "PastaPlayer for TV 1.0.1",
+  "notes": "PastaPlayer 1.0.1: a small fix for the PC version.\n\n**Fixed**\n- Discord shows the cover of albums that Apple's music search leaves out, like Yeezus. PastaPlayer now looks through the artist's other albums too before it settles for its own icon.\n\nNothing else changed on phones and TVs.",
   "apk": "PastaPlayer-TV.apk",
-  "file": "PastaPlayer-TV-1.0.0.apk",
-  "sha256": "204736c968cacba1edf5f2f5b18d0c2e52990e3236fdc84acd2b9508c896b38d",
+  "file": "PastaPlayer-TV-1.0.1.apk",
+  "sha256": "6cfc0c9c6d1567567e91dbca9105dde741ce8eb4868c0c48430bccfc68fc4a00",
   "page": "https://rigatoni534.github.io/PastaPlayer-Redux/"
 }
