@@ -5,7 +5,7 @@ delete this file when it's empty.
 
 ## Where things stand
 
-- Version **1.0.0** is out: the TV app, sync, playlists, audio outputs, Carbonara-Sync 2.0, full screen lyrics,
+- Version **1.0.1** is out (1.0.0 and a fix for covers on Discord): the TV app, sync, playlists, audio outputs, Carbonara-Sync 2.0, full screen lyrics,
   Google Sans Flex, frosted glass, the PC's tray mini player, and a first Linux build.
 - Sync and the TV app were tried on a Galaxy S21 Ultra and a Chromecast. What's left below is mostly trying the
   rest for real.

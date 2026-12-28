@@ -18,6 +18,9 @@ internal class DiscordCovers(private val get: (String) -> String = ::download) {
     /** What's been looked up since the app opened; empty: there isn't one. */
     private val known = ConcurrentHashMap<String, String>()
 
+    /** The albums of the artists that had to be looked through for one. */
+    private val shelves = ConcurrentHashMap<String, List<JSONObject>>()
+
     private fun albumKey(s: DiscordSong) = "a\n${s.lead}\n${s.album}"
     private fun songKey(s: DiscordSong) = "s\n${s.lead}\n${s.album}\n${s.title}"
 
@@ -31,6 +34,7 @@ internal class DiscordCovers(private val get: (String) -> String = ::download) {
         if (known.containsKey(songKey(s))) return null
         return try {
             val album = if (s.album.isBlank()) null else pick(search("album", "${s.lead} ${clean(s.album)}"), s, "collectionName", s.album)
+                ?: pick(albumsBy(s.lead), s, "collectionName", s.album)
             if (album != null) return album.also { known[albumKey(s)] = it }
             val songs = search("song", "${s.lead} ${clean(s.title)}")
             val cover = (if (s.album.isBlank()) null else pick(songs, s, "collectionName", s.album)) ?: pick(songs, s, "trackName", s.title)
@@ -43,8 +47,16 @@ internal class DiscordCovers(private val get: (String) -> String = ::download) {
         }
     }
 
-    private fun search(kind: String, words: String): List<JSONObject> {
-        val results = JSONObject(get("https://itunes.apple.com/search?media=music&entity=$kind&limit=25&term=${URLEncoder.encode(words, "UTF-8")}")).optJSONArray("results") ?: return emptyList()
+    /** Everything Apple has by [artist]. Its search leaves out some albums altogether, like Yeezus. */
+    private fun albumsBy(artist: String): List<JSONObject> = shelves[plain(artist)] ?: run {
+        val id = search("musicArtist", artist).firstOrNull { plain(it.optString("artistName")) == plain(artist) }?.optLong("artistId") ?: 0L
+        (if (id == 0L) emptyList() else results("lookup?id=$id&entity=album&limit=200")).also { shelves[plain(artist)] = it }
+    }
+
+    private fun search(kind: String, words: String) = results("search?media=music&entity=$kind&limit=25&term=${URLEncoder.encode(words, "UTF-8")}")
+
+    private fun results(question: String): List<JSONObject> {
+        val results = JSONObject(get("https://itunes.apple.com/$question")).optJSONArray("results") ?: return emptyList()
         return (0 until results.length()).mapNotNull(results::optJSONObject)
     }
 

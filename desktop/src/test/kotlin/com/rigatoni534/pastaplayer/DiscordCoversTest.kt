@@ -13,11 +13,18 @@ class DiscordCoversTest {
     private val asked = ArrayList<String>()
     private var albums = listOf<JSONObject>()
     private var songs = listOf<JSONObject>()
+    private var artists = listOf<JSONObject>()
+    private var shelf = listOf<JSONObject>()
     private var offline = false
     private val covers = DiscordCovers { url ->
         asked += url
         if (offline) throw IOException("offline")
-        JSONObject().put("results", JSONArray(if ("entity=album" in url) albums else songs)).toString()
+        JSONObject().put("results", JSONArray(when {
+            "/lookup?id=7&" in url -> shelf
+            "entity=musicArtist" in url -> artists
+            "entity=album" in url -> albums
+            else -> songs
+        })).toString()
     }
 
     private fun result(artist: String, album: String, title: String? = null) = JSONObject().put("artistName", artist).put("collectionName", album)
@@ -30,6 +37,19 @@ class DiscordCoversTest {
         assertEquals("https://art.example/Basil_(Deluxe_Edition)/512x512bb.jpg", covers.find(song("Butter", "Penne Lane", "Basil")))
         covers.find(song("Sage", "Penne Lane", "Basil"))
         assertEquals(1, asked.size)
+    }
+
+    @Test fun looksThroughTheArtistsAlbumsWhenTheSearchLeavesItOut() {
+        albums = listOf(result("Penne Lane", "Basil II"))
+        artists = listOf(JSONObject().put("artistName", "Penne Lane Tribute").put("artistId", 3), JSONObject().put("artistName", "Penne Lane").put("artistId", 7))
+        // The list starts with the artist.
+        shelf = listOf(JSONObject().put("artistName", "Penne Lane"), result("Penne Lane", "Oregano"), result("Penne Lane", "Basil"))
+        // By its title it would have been another album's cover.
+        songs = listOf(result("Penne Lane", "Greatest Hits", "Butter"))
+        assertEquals("https://art.example/Basil/512x512bb.jpg", covers.find(song("Butter", "Penne Lane", "Basil")))
+        // The next album is found without asking for all of them again.
+        assertEquals("https://art.example/Oregano/512x512bb.jpg", covers.find(song("Pizza", "Penne Lane", "Oregano")))
+        assertEquals(1, asked.count { "/lookup?" in it })
     }
 
     @Test fun neverSomeoneElsesCover() {
