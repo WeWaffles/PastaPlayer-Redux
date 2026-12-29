@@ -127,7 +127,7 @@ internal fun besides(click: Point, room: Rectangle, width: Int, height: Int) = P
 
 /** The mini player's window. It goes away as soon as something else is clicked, like the ones of Windows itself. */
 @Composable
-fun MiniPlayerWindow(state: MiniPlayerState, settings: AppSettings, onOpenApp: () -> Unit) {
+fun MiniPlayerWindow(state: MiniPlayerState, settings: AppSettings, onOpenApp: () -> Unit, onQuit: () -> Unit = {}) {
     val there = remember { MutableTransitionState(false) }
     there.targetState = state.open
     if (!there.targetState && !there.currentState && there.isIdle) return
@@ -161,14 +161,14 @@ fun MiniPlayerWindow(state: MiniPlayerState, settings: AppSettings, onOpenApp: (
                 there, Modifier.fillMaxSize(),
                 enter = scaleIn(motion.fastSpatialSpec(), 0.86f, origin) + fadeIn(tween(140)),
                 exit = scaleOut(tween(120), 0.92f, origin) + fadeOut(tween(110)),
-            ) { MiniPlayer(song, onOpenApp) }
+            ) { MiniPlayer(song, onOpenApp, onQuit) }
         }
     }
 }
 
 /** What's in it: a Material 3 Expressive popup with the song, progress, controls, and volume. */
 @Composable
-internal fun MiniPlayer(song: MediaItem?, onOpenApp: () -> Unit) {
+internal fun MiniPlayer(song: MediaItem?, onOpenApp: () -> Unit, onQuit: () -> Unit = {}) {
     val c = MaterialTheme.colorScheme
     val outerShape = RoundedCornerShape(32.dp)
     val panelShape = RoundedCornerShape(24.dp)
@@ -203,10 +203,18 @@ internal fun MiniPlayer(song: MediaItem?, onOpenApp: () -> Unit) {
                             else MarqueeText(song.title, style = MaterialTheme.typography.titleLargeEmphasized, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), align = TextAlign.Start)
                             if (song != null) MarqueeText(song.artist, style = MaterialTheme.typography.titleSmall, color = c.primary, modifier = Modifier.fillMaxWidth(), align = TextAlign.Start)
                         }
-                        FilledTonalIconButton(
-                            onOpenApp, IconButtonDefaults.shapes(), Modifier.size(44.dp),
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(c.secondaryContainer.copy(alpha = 0.92f), c.onSecondaryContainer),
-                        ) { Icon(painterResource(R.drawable.ms_arrow_outward), "Open PastaPlayer") }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            FilledTonalIconButton(
+                                onOpenApp, IconButtonDefaults.shapes(), Modifier.size(40.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(c.secondaryContainer.copy(alpha = 0.92f), c.onSecondaryContainer),
+                            ) { Icon(painterResource(R.drawable.ms_arrow_outward), "Open PastaPlayer", Modifier.size(20.dp)) }
+                            if (PcFiles.mac) {
+                                FilledTonalIconButton(
+                                    onQuit, IconButtonDefaults.shapes(), Modifier.size(34.dp),
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(c.surfaceContainerHighest.copy(alpha = 0.9f), c.onSurfaceVariant),
+                                ) { Icon(painterResource(R.drawable.ms_close), "Quit PastaPlayer", Modifier.size(18.dp)) }
+                            }
+                        }
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth().weight(1f),
