@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.rigatoni534.pastaplayer.Device
 import com.rigatoni534.pastaplayer.settings.SongBackground
 import com.rigatoni534.pastaplayer.music.coverPixels
 import kotlinx.coroutines.Dispatchers
@@ -93,10 +94,11 @@ fun songBackdropLook(): (DrawScope.() -> Unit)? {
     val floor = LocalSolidSurface.current.takeIf { it != Color.Unspecified } ?: MaterialTheme.colorScheme.surface
     val still = remember { Still() }
     // A blur has nothing sharp in it to lose. Cache once settled; while crossfading, draw
-    // directly on the GPU so we don't allocate and upload a new CPU bitmap every frame.
+    // directly on the GPU so we don't allocate and upload a new CPU bitmap every frame (a TV's
+    // graphics chip can't take that).
     return {
         if (backdrop.current != null || backdrop.previous != null) {
-            if (backdrop.fade.value < 1f && backdrop.previous != null) {
+            if (!Device.isTv && backdrop.fade.value < 1f && backdrop.previous != null) {
                 drawSongBackdrop(backdrop, floor)
             } else {
                 still.draw(

@@ -123,8 +123,8 @@ fun PlayerBackground(cover: Uri?, playing: Boolean, modifier: Modifier = Modifie
             drawRect(Brush.verticalGradient(listOf(floor.copy(alpha = if (dark) 0.18f else 0.22f), floor.copy(alpha = if (dark) 0.42f else 0.4f))))
         }
         // Cache as a small bitmap when paused/settled; draw directly on GPU while animating to
-        // avoid allocating and uploading a new CPU bitmap every 45 ms.
-        if (playing || mix.value < 1f || swirl.isRunning) paintPools()
+        // avoid allocating and uploading a new CPU bitmap every 45 ms. (Not on a TV: that's too much for its graphics chip.)
+        if (!Device.isTv && (playing || mix.value < 1f || swirl.isRunning)) paintPools()
         else still.draw(this, listOf(swirl.value, drift, mix.value, from, to, dark, plain), scale = 0.125f, paintPools)
     }
     if (look != null) SideEffect { look.draw = draw }
