@@ -63,11 +63,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.awt.AWTEvent
+import java.awt.Desktop
 import java.awt.Dimension
 import java.awt.EventQueue
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 import java.awt.Toolkit
+import java.awt.desktop.AppReopenedListener
 import java.awt.event.AWTEventListener
 import java.awt.event.MouseEvent
 import kotlin.math.roundToInt
@@ -75,6 +77,11 @@ import kotlin.math.roundToInt
 /** The PC version: the phone app's screens in a 16:9 window. */
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    if (PcFiles.mac) {
+        System.setProperty("apple.awt.application.name", "PastaPlayer")
+        System.setProperty("apple.awt.application.appearance", "system")
+        System.setProperty("apple.laf.useScreenMenuBar", "true")
+    }
     Native.settle()
     if (OnlyOne.isOpen()) return
     setUpCovers()
@@ -128,11 +135,21 @@ fun main() {
                 TitleBar.takeOver(this@Window.window, window, close = ::exitApplication, hide = { if (hasTray) shown = false else window.isMinimized = true })
                 MainWindow.comeForward = {
                     EventQueue.invokeLater {
-                        // Windows only lets another app's window come forward like this.
                         val w = this@Window.window
-                        w.isAlwaysOnTop = true
-                        w.toFront()
-                        w.isAlwaysOnTop = false
+                        if (PcFiles.mac) {
+                            runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().requestForeground(true) }
+                            w.toFront()
+                        } else {
+                            // Windows only lets another app's window come forward like this.
+                            w.isAlwaysOnTop = true
+                            w.toFront()
+                            w.isAlwaysOnTop = false
+                        }
+                    }
+                }
+                if (PcFiles.mac && Desktop.isDesktopSupported()) {
+                    runCatching {
+                        Desktop.getDesktop().addAppEventListener(AppReopenedListener { EventQueue.invokeLater { openApp() } })
                     }
                 }
                 OnlyOne.onAgain = { EventQueue.invokeLater { openApp() } }
@@ -190,6 +207,7 @@ private fun shortcut(e: KeyEvent): Boolean {
             MainWindow.fill(false)
         }
         Key.F11 -> MainWindow.fill(!MainWindow.full)
+        Key.F -> if (PcFiles.mac && e.isCtrlPressed && e.isMetaPressed) MainWindow.fill(!MainWindow.full) else return false
         Key.Spacebar, Key.MediaPlayPause -> PlayerController.toggle()
         Key.MediaNext -> PlayerController.next()
         Key.MediaPrevious -> PlayerController.previous()

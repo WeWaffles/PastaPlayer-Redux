@@ -71,6 +71,9 @@ object Outputs {
 
     /** Connecting something new is up to the system. */
     fun more(@Suppress("UNUSED_PARAMETER") context: Context) {
-        if (PcFiles.windows) runCatching { ProcessBuilder("explorer.exe", "ms-settings:bluetooth").start() }
+        when {
+            PcFiles.windows -> runCatching { ProcessBuilder("explorer.exe", "ms-settings:bluetooth").start() }
+            PcFiles.mac -> runCatching { ProcessBuilder("open", "x-apple.systempreferences:com.apple.Sound-Settings.extension").start() }
+        }
     }
 }

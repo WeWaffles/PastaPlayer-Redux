@@ -192,6 +192,11 @@ compose.desktop.application {
             upgradeUuid = "6f0c2a5e-3b4d-4c1c-9a57-2f7d0e9b81c4"
         }
         linux { iconFile = file("icons/PastaPlayer.png") }
+        macOS {
+            iconFile = file("icons/PastaPlayer.icns")
+            bundleID = "com.rigatoni534.pastaplayer"
+            dockName = "PastaPlayer"
+        }
     }
 }
 

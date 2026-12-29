@@ -93,9 +93,13 @@ private class SoftBackdrop : Backdrop {
     val picture: SmallPicture? by derivedStateOf {
         val px = size
         if (px.width <= 0 || px.height <= 0) null else {
-            // The more blur, the smaller.
+            // The more blur, the smaller. Cap offscreen size on high-DPI displays so CPU
+            // rasterization and GPU uploads stay fast without changing the glass look.
             val blur = 3f * density.density * GlassLook.style.blur
-            val scale = if (blur < 1f) 0.5f else if (blur < 9f) 0.25f else 0.125f
+            val rawScale = if (blur < 1f) 0.5f else if (blur < 9f) 0.25f else 0.125f
+            val maxSide = if (blur < 1f) 360f else 220f
+            val capScale = maxSide / maxOf(px.width, px.height).toFloat()
+            val scale = minOf(rawScale, capScale).coerceAtLeast(0.05f)
             SmallPicture(px, scale, density, draw).also {
                 last?.done()
                 last = it
@@ -158,6 +162,18 @@ private class PaneNode(var look: PaneElement) : Modifier.Node(), DrawModifierNod
     private var at = Offset.Zero
     private var here: LayoutCoordinates? = null
     private val paint = Paint()
+    private var cachedOutline: Outline? = null
+    private var cachedOutlineSize = androidx.compose.ui.geometry.Size.Zero
+    private var cachedOutlineDir: androidx.compose.ui.unit.LayoutDirection? = null
+    private var cachedOutlineShape: Shape? = null
+    private var cachedEffect: RuntimeEffect? = null
+    private var cachedBuilder: RuntimeShaderBuilder? = null
+
+    override fun onDetach() {
+        cachedBuilder?.close()
+        cachedBuilder = null
+        cachedEffect = null
+    }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         if (!coordinates.isAttached) return
@@ -167,6 +183,19 @@ private class PaneNode(var look: PaneElement) : Modifier.Node(), DrawModifierNod
         if (now != at) {
             at = now
             invalidateDraw()
+        }
+    }
+
+    private fun DrawScope.outlineForCurrent(): Outline {
+        val current = cachedOutline
+        if (current != null && cachedOutlineSize == size && cachedOutlineDir == layoutDirection && cachedOutlineShape == look.shape) {
+            return current
+        }
+        return look.shape.createOutline(size, layoutDirection, this).also {
+            cachedOutline = it
+            cachedOutlineSize = size
+            cachedOutlineDir = layoutDirection
+            cachedOutlineShape = look.shape
         }
     }
 
@@ -180,26 +209,25 @@ private class PaneNode(var look: PaneElement) : Modifier.Node(), DrawModifierNod
 
     /** From the small picture. */
     private fun DrawScope.overPicture(behind: SmallPicture) {
-        val outline = look.shape.createOutline(size, layoutDirection, this)
-        effect(if (look.rainbow) SoftRainbowPane else SoftPane, outline).use { b ->
-            b.child("page", behind.shader)
-            b.uniform("at", at.x, at.y)
-            b.uniform("cell", behind.cell.x, behind.cell.y)
-            b.makeShader().use { shader ->
-                paint.shader = shader
-                drawIntoCanvas { canvas ->
-                    if (outline is Outline.Generic) canvas.nativeCanvas.drawPath(outline.path.asSkiaPath(), paint)
-                    // The effect smooths the corners itself.
-                    else canvas.nativeCanvas.drawRect(Rect.makeWH(size.width, size.height), paint)
-                }
-                paint.shader = null
+        val outline = outlineForCurrent()
+        val b = effect(if (look.rainbow) SoftRainbowPane else SoftPane, outline)
+        b.child("page", behind.shader)
+        b.uniform("at", at.x, at.y)
+        b.uniform("cell", behind.cell.x, behind.cell.y)
+        b.makeShader().use { shader ->
+            paint.shader = shader
+            drawIntoCanvas { canvas ->
+                if (outline is Outline.Generic) canvas.nativeCanvas.drawPath(outline.path.asSkiaPath(), paint)
+                // The effect smooths the corners itself.
+                else canvas.nativeCanvas.drawRect(Rect.makeWH(size.width, size.height), paint)
             }
+            paint.shader = null
         }
     }
 
     /** From what's on the page, drawn here again. */
     private fun DrawScope.overPage() {
-        val outline = look.shape.createOutline(size, layoutDirection, this)
+        val outline = outlineForCurrent()
         val blur = when {
             look.blur < 3.dp -> 0f
             // Two strengths do for all of them, or each would need preparing.
@@ -207,24 +235,22 @@ private class PaneNode(var look: PaneElement) : Modifier.Node(), DrawModifierNod
             look.blur < 14.dp -> 10.dp.toPx()
             else -> look.blur.toPx()
         }
-        effect(if (look.rainbow) RainbowPane else PlainPane, outline).use { b ->
-            // The same strength as Compose makes of a blur that wide.
-            val soft = if (blur > 0f) ImageFilter.makeBlur(blur * 0.57735f + 0.5f, blur * 0.57735f + 0.5f, FilterTileMode.CLAMP) else null
-            ImageFilter.makeRuntimeShader(b, "page", soft).use { filter ->
-                drawIntoCanvas { canvas ->
-                    val c = canvas.nativeCanvas
-                    val box = Rect.makeWH(size.width, size.height)
-                    c.save()
-                    if (outline is Outline.Generic) c.clipPath(outline.path.asSkiaPath(), true) else c.clipRect(box)
-                    paint.imageFilter = filter
-                    c.saveLayer(null, paint)
-                    paint.imageFilter = null
-                    with(look.backdrop) { drawBackdrop(this@overPage, here?.takeIf { it.isAttached }, null) }
-                    c.restore()
-                    c.restore()
-                }
+        val b = effect(if (look.rainbow) RainbowPane else PlainPane, outline)
+        // The same strength as Compose makes of a blur that wide, cached by quantized sigma.
+        val soft = cachedBlur(blur)
+        ImageFilter.makeRuntimeShader(b, "page", soft).use { filter ->
+            drawIntoCanvas { canvas ->
+                val c = canvas.nativeCanvas
+                val box = Rect.makeWH(size.width, size.height)
+                c.save()
+                if (outline is Outline.Generic) c.clipPath(outline.path.asSkiaPath(), true) else c.clipRect(box)
+                paint.imageFilter = filter
+                c.saveLayer(null, paint)
+                paint.imageFilter = null
+                with(look.backdrop) { drawBackdrop(this@overPage, here?.takeIf { it.isAttached }, null) }
+                c.restore()
+                c.restore()
             }
-            soft?.close()
         }
     }
 
@@ -236,14 +262,35 @@ private class PaneNode(var look: PaneElement) : Modifier.Node(), DrawModifierNod
         }
         // Only rounded rectangles have an edge to bend along that can be worked out.
         val bend = if (look.shape is CornerBasedShape) look.bend.toPx() else 0f
-        return RuntimeShaderBuilder(pane).also { b ->
-            b.uniform("size", size.width, size.height)
-            if (round != null) b.uniform("corners", round.topLeftCornerRadius.x, round.topRightCornerRadius.x, round.bottomRightCornerRadius.x, round.bottomLeftCornerRadius.x)
-            b.uniform("edged", if (round != null) 1f else 0f)
-            b.uniform("bend", bend.coerceAtLeast(0f))
-            b.uniform("tint", look.tint.red, look.tint.green, look.tint.blue, look.tint.alpha)
-            b.uniform("rim", if (look.rim > 0f) ceil(look.rim * density) else 0f)
-            b.uniform("shine", look.shine * 0.5f)
+        val b = if (cachedEffect === pane && cachedBuilder != null) {
+            cachedBuilder!!
+        } else {
+            cachedBuilder?.close()
+            RuntimeShaderBuilder(pane).also {
+                cachedEffect = pane
+                cachedBuilder = it
+            }
+        }
+        b.uniform("size", size.width, size.height)
+        if (round != null) b.uniform("corners", round.topLeftCornerRadius.x, round.topRightCornerRadius.x, round.bottomRightCornerRadius.x, round.bottomLeftCornerRadius.x)
+        b.uniform("edged", if (round != null) 1f else 0f)
+        b.uniform("bend", bend.coerceAtLeast(0f))
+        b.uniform("tint", look.tint.red, look.tint.green, look.tint.blue, look.tint.alpha)
+        b.uniform("rim", if (look.rim > 0f) ceil(look.rim * density) else 0f)
+        b.uniform("shine", look.shine * 0.5f)
+        return b
+    }
+}
+
+private val BlurFilterCache = HashMap<Int, ImageFilter>()
+
+private fun cachedBlur(blur: Float): ImageFilter? {
+    if (blur <= 0f) return null
+    val sigma = blur * 0.57735f + 0.5f
+    val key = (sigma * 2f).roundToInt()
+    return synchronized(BlurFilterCache) {
+        BlurFilterCache.getOrPut(key) {
+            ImageFilter.makeBlur(key / 2f, key / 2f, FilterTileMode.CLAMP)
         }
     }
 }

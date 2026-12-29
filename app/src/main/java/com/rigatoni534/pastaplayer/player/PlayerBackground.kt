@@ -93,7 +93,7 @@ fun PlayerBackground(cover: Uri?, playing: Boolean, modifier: Modifier = Modifie
     val dark = c.onSurface.luminanceIsLight()
     val still = remember { Still() }
     val draw: DrawScope.() -> Unit = {
-        still.draw(this, listOf(swirl.value, drift, mix.value, from, to, dark, plain), scale = 0.125f) {
+        val paintPools: DrawScope.() -> Unit = {
             val turn = (swirl.value + drift) * 2 * PI.toFloat()
             // Mid-swirl the pools draw in toward the middle, like water going round.
             val stirring = sin((mix.value.coerceIn(0f, 1f)) * PI.toFloat())
@@ -122,6 +122,10 @@ fun PlayerBackground(cover: Uri?, playing: Boolean, modifier: Modifier = Modifie
             val floor = if (dark) Color.Black else Color.White
             drawRect(Brush.verticalGradient(listOf(floor.copy(alpha = if (dark) 0.18f else 0.22f), floor.copy(alpha = if (dark) 0.42f else 0.4f))))
         }
+        // Cache as a small bitmap when paused/settled; draw directly on GPU while animating to
+        // avoid allocating and uploading a new CPU bitmap every 45 ms.
+        if (playing || mix.value < 1f || swirl.isRunning) paintPools()
+        else still.draw(this, listOf(swirl.value, drift, mix.value, from, to, dark, plain), scale = 0.125f, paintPools)
     }
     if (look != null) SideEffect { look.draw = draw }
     Spacer(modifier.fillMaxSize().drawBehind(draw))

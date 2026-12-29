@@ -1,6 +1,8 @@
 package com.rigatoni534.pastaplayer
 
 import java.awt.Desktop
+import java.awt.FileDialog
+import java.awt.Frame
 import java.io.File
 import java.net.URI
 import java.util.concurrent.TimeUnit
@@ -47,6 +49,7 @@ object PcFiles {
     fun browse(url: String): Boolean = runCatching {
         // On Linux Java would bring in GTK to ask it the same.
         if ((windows || mac) && Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) Desktop.getDesktop().browse(URI(url))
+        else if (mac) ProcessBuilder("open", url).start()
         else ProcessBuilder("xdg-open", url).start()
     }.isSuccess
 
@@ -54,6 +57,22 @@ object PcFiles {
     var quit: () -> Unit = { kotlin.system.exitProcess(0) }
 
     fun chooseFolder(start: File?): File? {
+        if (mac) {
+            val prev = System.getProperty("apple.awt.fileDialogForDirectories")
+            return try {
+                System.setProperty("apple.awt.fileDialogForDirectories", "true")
+                val dialog = FileDialog(null as Frame?, "Choose a folder", FileDialog.LOAD).apply {
+                    (start ?: music).takeIf { it.isDirectory }?.let { directory = it.path }
+                    isVisible = true
+                }
+                val dir = dialog.directory
+                val file = dialog.file
+                if (dir != null && file != null) File(dir, file).takeIf { it.isDirectory } else null
+            } finally {
+                if (prev != null) System.setProperty("apple.awt.fileDialogForDirectories", prev)
+                else System.clearProperty("apple.awt.fileDialogForDirectories")
+            }
+        }
         val chooser = JFileChooser((start ?: music).takeIf { it.isDirectory } ?: home).apply {
             fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
             dialogTitle = "Choose a folder"
@@ -63,11 +82,34 @@ object PcFiles {
 }
 
 object PcColors {
-    /** The accent colour picked in Windows (ARGB), or PastaPlayer's own where there isn't one. */
+    /** The accent colour picked in Windows or macOS (ARGB), or PastaPlayer's own where there isn't one. */
     val accent: Int by lazy {
-        val abgr = if (PcFiles.windows) PcFiles.registry("HKCU\\Software\\Microsoft\\Windows\\DWM", "AccentColor") else null
-        val v = abgr?.removePrefix("0x")?.toLongOrNull(16)?.toInt()
-        if (v == null) com.rigatoni534.pastaplayer.settings.AppSettings().seedColor
-        else (0xFF shl 24) or ((v and 0xFF) shl 16) or (v and 0xFF00) or ((v shr 16) and 0xFF)
+        when {
+            PcFiles.windows -> {
+                val abgr = PcFiles.registry("HKCU\\Software\\Microsoft\\Windows\\DWM", "AccentColor")
+                val v = abgr?.removePrefix("0x")?.toLongOrNull(16)?.toInt()
+                if (v == null) com.rigatoni534.pastaplayer.settings.AppSettings().seedColor
+                else (0xFF shl 24) or ((v and 0xFF) shl 16) or (v and 0xFF00) or ((v shr 16) and 0xFF)
+            }
+            PcFiles.mac -> macAccent() ?: com.rigatoni534.pastaplayer.settings.AppSettings().seedColor
+            else -> com.rigatoni534.pastaplayer.settings.AppSettings().seedColor
+        }
     }
+
+    private fun macAccent(): Int? = runCatching {
+        val p = ProcessBuilder("defaults", "read", "-g", "AppleAccentColor").redirectErrorStream(true).start()
+        val text = p.inputStream.bufferedReader().readText().trim()
+        p.waitFor(2, TimeUnit.SECONDS)
+        when (text.toIntOrNull()) {
+            -1 -> 0xFF8E8E93.toInt() // Graphite
+            0 -> 0xFFFF3B30.toInt()  // Red
+            1 -> 0xFFFF9500.toInt()  // Orange
+            2 -> 0xFFFFCC00.toInt()  // Yellow
+            3 -> 0xFF34C759.toInt()  // Green
+            4 -> 0xFF007AFF.toInt()  // Blue
+            5 -> 0xFFAF52DE.toInt()  // Purple
+            6 -> 0xFFFF2D55.toInt()  // Pink
+            else -> null
+        }
+    }.getOrNull()
 }

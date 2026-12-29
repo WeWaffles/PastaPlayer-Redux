@@ -92,12 +92,18 @@ fun songBackdropLook(): (DrawScope.() -> Unit)? {
     val backdrop = LocalSongBackdrop.current ?: return null
     val floor = LocalSolidSurface.current.takeIf { it != Color.Unspecified } ?: MaterialTheme.colorScheme.surface
     val still = remember { Still() }
-    // A blur has nothing sharp in it to lose. While it fades it's a new picture every time, which
-    // a small one is no trouble for.
+    // A blur has nothing sharp in it to lose. Cache once settled; while crossfading, draw
+    // directly on the GPU so we don't allocate and upload a new CPU bitmap every frame.
     return {
-        if (backdrop.current != null || backdrop.previous != null) still.draw(
-            this, listOf(backdrop.current, backdrop.previous, backdrop.fade.value, backdrop.mode, backdrop.strength, floor), scale = 0.25f,
-        ) { drawSongBackdrop(backdrop, floor) }
+        if (backdrop.current != null || backdrop.previous != null) {
+            if (backdrop.fade.value < 1f && backdrop.previous != null) {
+                drawSongBackdrop(backdrop, floor)
+            } else {
+                still.draw(
+                    this, listOf(backdrop.current, backdrop.previous, backdrop.fade.value, backdrop.mode, backdrop.strength, floor), scale = 0.25f,
+                ) { drawSongBackdrop(backdrop, floor) }
+            }
+        }
     }
 }
 
@@ -180,7 +186,7 @@ private fun DrawScope.drawLook(image: ImageBitmap, alpha: Float, veil: Float, fl
     drawImage(
         image, srcOffset = offset, srcSize = size,
         dstOffset = IntOffset.Zero, dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()),
-        alpha = alpha, filterQuality = FilterQuality.High,
+        alpha = alpha, filterQuality = FilterQuality.Low,
     )
     drawRect(floor.copy(alpha = veil * alpha), Offset.Zero, this.size)
 }

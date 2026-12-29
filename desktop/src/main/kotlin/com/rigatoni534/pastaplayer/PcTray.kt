@@ -68,10 +68,12 @@ internal fun PcTray(away: Boolean, onMini: () -> Unit, onOpen: () -> Unit, onQui
         // Without an icon there'd be no way back.
         if (!there) return@LaunchedEffect open()
         // Windows tucks new icons away behind an arrow, so say where it went, once.
-        val prefs = Context.app.getSharedPreferences("window", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("trayTold", false)) {
-            prefs.edit().putBoolean("trayTold", true).apply()
-            icon.displayMessage("PastaPlayer is still here", "Click its icon by the clock for the mini player.", TrayIcon.MessageType.NONE)
+        if (!PcFiles.mac) {
+            val prefs = Context.app.getSharedPreferences("window", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("trayTold", false)) {
+                prefs.edit().putBoolean("trayTold", true).apply()
+                runCatching { icon.displayMessage("PastaPlayer is still here", "Click its icon by the clock for the mini player.", TrayIcon.MessageType.NONE) }
+            }
         }
     }
     val song = PlayerController.current?.mediaMetadata?.title?.toString()
