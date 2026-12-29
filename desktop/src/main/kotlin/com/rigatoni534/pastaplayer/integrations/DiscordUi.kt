@@ -48,8 +48,13 @@ internal fun LazyListScope.discordPage() {
     }
     item {
         SwitchRow(GroupPosition.Middle, R.drawable.ms_album, "Album covers",
-            "Discord can't show the covers in your files, so PastaPlayer looks for the same ones online. That sends the artist and album or song name to Apple's music search.",
+            "Discord can't show the covers in your files, so PastaPlayer uploads them to catbox.moe (or searches online if a song has none) so Discord can display them.",
             Discord.covers, Discord::turnCovers)
+    }
+    item {
+        SwitchRow(GroupPosition.Middle, R.drawable.ms_album, "PastaPlayer badge",
+            "Show the PastaPlayer icon in the corner of the album cover on your profile.",
+            Discord.badge, Discord::turnBadge)
     }
     item {
         val (title, about) = when (Discord.state) {
@@ -73,7 +78,7 @@ internal fun LazyListScope.discordPage() {
                     Box(Modifier.size(68.dp)) {
                         if (Discord.showsCover(song)) {
                             AlbumArt(song.cover, Modifier.size(64.dp), RoundedCornerShape(10.dp))
-                            AppIcon(Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape))
+                            if (Discord.badge) AppIcon(Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape))
                         } else AppIcon(Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)))
                     }
                     Spacer(Modifier.width(14.dp))

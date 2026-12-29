@@ -216,6 +216,11 @@ class DiscordTest {
         val none = song.activity().getJSONObject("assets")
         assertTrue(none.getString("large_image").endsWith("PastaPlayer.png"))
         assertFalse(none.has("small_image"))
+        // With the badge turned off, the corner icon is left out.
+        val noBadge = song.activity(cover = "https://covers.example/Boil.jpg", badge = false).getJSONObject("assets")
+        assertEquals("https://covers.example/Boil.jpg", noBadge.getString("large_image"))
+        assertFalse(noBadge.has("small_image"))
+        assertFalse(noBadge.has("small_text"))
     }
 
     @Test fun aSongSkippedWhileLookingForItsCoverIsNotSent() {

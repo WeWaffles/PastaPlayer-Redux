@@ -16,7 +16,7 @@ class DiscordCoversTest {
     private var artists = listOf<JSONObject>()
     private var shelf = listOf<JSONObject>()
     private var offline = false
-    private val covers = DiscordCovers { url ->
+    private val covers = DiscordCovers(get = { url ->
         asked += url
         if (offline) throw IOException("offline")
         JSONObject().put("results", JSONArray(when {
@@ -25,7 +25,7 @@ class DiscordCoversTest {
             "entity=album" in url -> albums
             else -> songs
         })).toString()
-    }
+    })
 
     private fun result(artist: String, album: String, title: String? = null) = JSONObject().put("artistName", artist).put("collectionName", album)
         .put("artworkUrl100", "https://art.example/$album/100x100bb.jpg".replace(" ", "_")).apply { if (title != null) put("trackName", title) }
@@ -85,5 +85,60 @@ class DiscordCoversTest {
     @Test fun nobodyToLookFor() {
         assertNull(covers.find(song("Track 1", "", "Unknown")))
         assertEquals(0, asked.size)
+    }
+
+    @Test fun uploadsLocalCoverAndDeduplicatesByBytes() {
+        val uploaded = ArrayList<Pair<Int, String>>()
+        val saved = HashMap<String, String>()
+        val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
+        val uploader = DiscordCovers(
+            get = { error("Should not search online when local art exists") },
+            upload = { bytes, ext ->
+                uploaded += bytes.size to ext
+                "https://files.catbox.moe/abc123.$ext"
+            },
+            readLocal = { pngBytes },
+            onSaved = { hash, url -> saved[hash] = url },
+        )
+        assertEquals("https://files.catbox.moe/abc123.png", uploader.find(song("Butter", "Penne Lane", "Basil")))
+        assertEquals("https://files.catbox.moe/abc123.png", uploader.find(song("Sage", "Penne Lane", "Basil")))
+        assertEquals(listOf(pngBytes.size to "png"), uploaded)
+        assertEquals(1, saved.size)
+
+        // A fresh instance with saved URLs skips uploading again.
+        val reloaded = DiscordCovers(
+            upload = { _, _ -> error("Should reuse saved upload") },
+            readLocal = { pngBytes },
+            saved = saved,
+        )
+        assertEquals("https://files.catbox.moe/abc123.png", reloaded.find(song("Butter", "Penne Lane", "Basil")))
+    }
+
+    @Test fun retriesUploadAfterFailureAndIgnoresBadUrls() {
+        val bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())
+        var response: () -> String = { throw IOException("offline") }
+        val uploader = DiscordCovers(
+            get = { JSONObject().put("results", JSONArray()).toString() },
+            upload = { _, _ -> response() },
+            readLocal = { bytes },
+        )
+        val s = song("Track 1", "", "Album")
+        assertNull(uploader.find(s))
+
+        response = { "http://not-https.example/a.jpg" }
+        assertNull(uploader.find(s))
+
+        response = { "https://files.catbox.moe/" + "x".repeat(260) }
+        assertNull(uploader.find(s))
+
+        response = { "https://files.catbox.moe/good.jpg" }
+        assertEquals("https://files.catbox.moe/good.jpg", uploader.find(s))
+    }
+
+    @Test fun detectsImageFormats() {
+        assertEquals("png" to "image/png", DiscordCovers.imageType(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)))
+        assertEquals("webp" to "image/webp", DiscordCovers.imageType("RIFF1234WEBP".toByteArray(Charsets.US_ASCII)))
+        assertEquals("gif" to "image/gif", DiscordCovers.imageType("GIF89a".toByteArray(Charsets.US_ASCII)))
+        assertEquals("jpg" to "image/jpeg", DiscordCovers.imageType(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())))
     }
 }
