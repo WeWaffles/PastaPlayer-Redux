@@ -1,6 +1,7 @@
 package com.rigatoni534.pastaplayer.integrations
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,7 +10,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.rigatoni534.pastaplayer.music.ArtistNames
+import com.rigatoni534.pastaplayer.music.MusicSource
 import com.rigatoni534.pastaplayer.player.artist
+import com.rigatoni534.pastaplayer.player.cover
 import com.rigatoni534.pastaplayer.player.title
 import org.json.JSONObject
 import java.io.IOException
@@ -21,19 +24,23 @@ internal data class DiscordSong(
     val title: String, val artist: String, val album: String, val startedAt: Long, val lengthMs: Long,
     /** The first artist, if there are several: who to look for a cover by. */
     val lead: String = artist,
+    /** The local album art URI, if there is one. */
+    val coverUri: String? = null,
+    /** The song's library ID, for reading embedded art directly from the file. */
+    val songId: Long? = null,
 ) {
     /** The same thing on Discord, give or take a second. */
     fun looksLike(o: DiscordSong?) = o != null && copy(startedAt = 0) == o.copy(startedAt = 0) && abs(startedAt - o.startedAt) < 1_500
 
-    /** With the [cover] at that address, if there is one. [plain] leaves out what older versions of Discord might not know. */
-    fun activity(cover: String? = null, plain: Boolean = false) = JSONObject().apply {
+    /** With the [cover] at that address, if there is one. [plain] leaves out what older versions of Discord might not know. [badge] shows the app's icon in the corner of the cover. */
+    fun activity(cover: String? = null, plain: Boolean = false, badge: Boolean = true) = JSONObject().apply {
         put("type", 2) // Listening to
         put("details", fit(title))
         if (artist.isNotBlank()) put("state", fit(artist))
         put("timestamps", JSONObject().put("start", startedAt).apply { if (lengthMs > 0) put("end", startedAt + lengthMs) })
         put("assets", JSONObject().put("large_image", cover ?: Icon).put("large_text", fit(album.ifBlank { "PastaPlayer" })).apply {
             // The app's icon in the corner of the cover.
-            if (cover != null) put("small_image", Icon).put("small_text", "PastaPlayer")
+            if (cover != null && badge) put("small_image", Icon).put("small_text", "PastaPlayer")
         })
         // "Listening to <the song>" in the list of friends, instead of "Listening to PastaPlayer".
         if (!plain) put("status_display_type", 2)
@@ -57,6 +64,7 @@ internal class DiscordLink(
     private val id: String, private val gap: Long = 4_000, private val retry: Long = 15_000,
     /** Finds the address of a song's cover; may take a while. */
     private val cover: (DiscordSong) -> String? = { null },
+    private val showBadge: () -> Boolean = { true },
     private val onState: (Discord.State) -> Unit,
 ) {
     private val lock = Object()
@@ -132,11 +140,11 @@ internal class DiscordLink(
                 // Skipped or turned off while looking for the cover: never mind this one.
                 if (synchronized(lock) { changed }) continue
                 fun tell(a: JSONObject?) = p.ask("SET_ACTIVITY", JSONObject().put("pid", ProcessHandle.current().pid()).apply { if (a != null) put("activity", a) })
-                var answer = tell(what?.activity(picture, plain))
+                var answer = tell(what?.activity(picture, plain, showBadge()))
                 sentAt = now()
                 if (answer.optString("evt") == "ERROR" && what != null && !plain) {
                     plain = true
-                    answer = tell(what?.activity(picture, plain = true))
+                    answer = tell(what?.activity(picture, plain = true, badge = showBadge()))
                 }
                 if (answer.optString("evt") == "ERROR") Log.w("Discord", "Didn't take the song: $answer")
                 onState(Discord.State.Connected)
@@ -179,10 +187,23 @@ object Discord {
         private set
     var state by mutableStateOf(State.Off)
         private set
-    /** Whether covers are looked for online. */
+    /** Whether covers are uploaded from local files (or looked for online if missing). */
     var covers by mutableStateOf(prefs.getBoolean("covers", true))
         private set
-    private val finder = DiscordCovers()
+    /** Whether PastaPlayer's icon appears in the corner of the album cover. */
+    var badge by mutableStateOf(prefs.getBoolean("badge", true))
+        private set
+    private val uploadedCache = JSONObject(prefs.getString("uploaded_covers", "{}") ?: "{}")
+    private val finder = DiscordCovers(
+        readLocal = ::localCover,
+        saved = uploadedCache.keys().asSequence().associateWith { uploadedCache.optString(it) }.filterValues { it.startsWith("https://") },
+        onSaved = { hash, url ->
+            synchronized(uploadedCache) {
+                uploadedCache.put(hash, url)
+                prefs.edit().putString("uploaded_covers", uploadedCache.toString()).apply()
+            }
+        },
+    )
     /** The song Discord shows with its cover, by title and album. */
     private var covered by mutableStateOf<Pair<String, String>?>(null)
 
@@ -201,6 +222,12 @@ object Discord {
         link?.again()
     }
 
+    fun turnBadge(to: Boolean) {
+        badge = to
+        prefs.edit().putBoolean("badge", to).apply()
+        link?.again()
+    }
+
     /** Whether friends see the cover of [item]. */
     internal fun showsCover(item: MediaItem) = covers && covered == item.title to item.album
 
@@ -212,13 +239,18 @@ object Discord {
 
     internal fun attach(player: Player) {
         if (!available) return
-        val l = DiscordLink(id, cover = ::cover) { s -> SwingUtilities.invokeLater { state = if (on) s else State.Off } }
+        val l = DiscordLink(id, cover = ::cover, showBadge = { badge }) { s -> SwingUtilities.invokeLater { state = if (on) s else State.Off } }
         link = l
         player.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = l.show(song(player))
         })
         l.show(song(player))
         l.turn(on)
+    }
+
+    private fun localCover(song: DiscordSong): ByteArray? {
+        val embedded = song.songId?.let { MusicSource.file(Uri.parse("content://media/external/audio/media/$it")) }?.let(MusicSource::inside)
+        return embedded ?: song.coverUri?.let { MusicSource.picture(Uri.parse(it)) }
     }
 
     /** What's on, or null while nothing is: a paused song isn't being listened to. */
@@ -229,6 +261,8 @@ object Discord {
             startedAt = System.currentTimeMillis() - player.currentPosition,
             lengthMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L,
             lead = ArtistNames.parse(item.artist).firstOrNull().orEmpty(),
+            coverUri = item.cover?.toString(),
+            songId = item.mediaId.toLongOrNull(),
         )
     }
 }
