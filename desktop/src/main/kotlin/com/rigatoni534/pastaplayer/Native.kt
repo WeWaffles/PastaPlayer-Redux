@@ -18,5 +18,8 @@ object Native {
         set("java.home", folder)
         set("skiko.library.path", folder)
         set("compose.application.configure.swing.globals", "true")
+        // On a desktop with GTK, Java would dress its own dialogs (the folder picker) in GTK's theme. That code looks up
+        // too much by name to be in here, and the app wouldn't open. Java's own look has all it needs.
+        if (!PcFiles.windows && !PcFiles.mac) set("swing.systemlaf", "javax.swing.plaf.metal.MetalLookAndFeel")
     }
 }

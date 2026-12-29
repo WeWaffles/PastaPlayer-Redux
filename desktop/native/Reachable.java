@@ -41,6 +41,8 @@ public class Reachable {
         out.append("\n],\"resources\":[\n");
         out.append(Stream.of("drawable/**", "fonts/**", "carbonara/**", "org/sqlite/**", "sqlite-jdbc.properties", "com/sun/jna/**/*jnidispatch*", "org/bytedeco/**/*.dll", "org/bytedeco/**/*.so*", "org/bytedeco/**/*.properties", "META-INF/maven/org.bytedeco/**", "META-INF/services/**", "META-INF/versions/**/sqlite-jdbc.properties")
             .map(g -> "{\"glob\":\"" + g + "\"}").collect(Collectors.joining(",\n")));
+        // The folder picker's icons, where there's no Windows to bring its own.
+        out.append(Stream.of("metal", "basic").map(l -> ",\n{\"module\":\"java.desktop\",\"glob\":\"javax/swing/plaf/" + l + "/icons/**\"}").collect(Collectors.joining()));
         out.append("\n]}\n");
         Files.createDirectories(Path.of(args[0]));
         Files.writeString(Path.of(args[0], "reachability-metadata.json"), out, StandardCharsets.UTF_8);

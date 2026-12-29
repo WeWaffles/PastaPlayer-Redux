@@ -69,7 +69,10 @@ opens the app's full screen lyrics, and back closes them.
       every line the first time). That was scored on the Pasta Collection only (`SCORE_KIND=pasta`), which is
       easy to hear, so score it on JamendoLyrics too (1.0.0 went out without that). Lines that are each off by themselves are still weak.
 - [ ] Linux on ARM64: the workflow's `linux-arm64` job makes an .AppImage (since 1.0.1), a .deb and a .tar.gz with every release.
-      It opens on Ubuntu and Arch Linux ARM without a real screen. Nobody's tried the app on Linux with their own hands. There's no updater there: Settings opens the release's page.
+      There's no updater there: Settings opens the release's page. The first person to try 1.0.1 has GTK on their desktop, and
+      it closed right as it opened: Java went for GTK's look, which isn't in the native app. Fixed after 1.0.1, along with "Add a
+      folder", which closed it too. `.github/try-linux.sh` now opens it the way such a desktop does and uses both. Still to
+      do: put that out, and hear that it opens for them.
 - [x] A PC version without Java inside (GraalVM Native Image): that's what's released since 1.0.0. The app on Java is
       only for working on it. New code or a new library that looks things up by name (reflection, JNI, JNA,
       resources) works there and not in the native app until it's in `desktop/native`, so try `:desktop:nativeApp` too.

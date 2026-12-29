@@ -45,7 +45,8 @@ object PcFiles {
     }.getOrNull()
 
     fun browse(url: String): Boolean = runCatching {
-        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) Desktop.getDesktop().browse(URI(url))
+        // On Linux Java would bring in GTK to ask it the same.
+        if ((windows || mac) && Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) Desktop.getDesktop().browse(URI(url))
         else ProcessBuilder("xdg-open", url).start()
     }.isSuccess
 

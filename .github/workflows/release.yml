@@ -315,7 +315,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq xvfb imagemagick fakeroot binutils libgl1 libgl1-mesa-dri zlib1g-dev libfreetype-dev libasound2-dev \
-            libva2 libva-drm2 libdrm2 libudev1 libxrender1 libxtst6 libxi6 fontconfig libegl1 libgles2 xdg-utils squashfs-tools fuse3
+            libva2 libva-drm2 libdrm2 libudev1 libxrender1 libxtst6 libxi6 fontconfig libegl1 libgles2 xdg-utils squashfs-tools fuse3 \
+            libgtk-3-0t64 xdotool openbox
           # Where a desktop has its menu.
           sudo mkdir -p /usr/share/desktop-directories /usr/share/applications /etc/xdg/menus/applications-merged
 
@@ -324,11 +325,12 @@ jobs:
           xvfb-run -a bash ./gradlew --no-daemon :desktop:test :desktop:createDistributable
           # What this Linux's window code looks up by name, for the native app: written down while the app runs on Java.
           jars=desktop/build/compose/binaries/main/app/PastaPlayer/lib/app
-          # (Only the app is stopped, not its screen: it writes the list as it closes.)
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x900x24" timeout -k 20 45 "$GRAALVM_HOME/bin/java" \
+          # (It's used the way it will be, so the list has what that takes.)
+          xvfb-run -a -s "-screen 0 1600x900x24" bash .github/try-linux.sh java "$GRAALVM_HOME/bin/java" \
             "-agentlib:native-image-agent=config-output-dir=desktop/native/linux,config-write-initial-delay-secs=10,config-write-period-secs=10" -Dcompose.application.configure.swing.globals=true \
+            -Dswing.systemlaf=javax.swing.plaf.metal.MetalLookAndFeel \
             "-Dskiko.library.path=$PWD/$jars" "-Dpastaplayer.home=$RUNNER_TEMP/known" "-Dpastaplayer.music=$PWD/songs" \
-            -cp "$jars/*" com.rigatoni534.pastaplayer.PcMainKt || true
+            -cp "$jars/*" com.rigatoni534.pastaplayer.PcMainKt
           sleep 3
           rm -f desktop/native/linux/.lock
           grep -q "sun.awt.X11" desktop/native/linux/reachability-metadata.json || echo "::warning::Nothing of its window was written down"
@@ -359,27 +361,11 @@ jobs:
           [ "$bad" = 0 ] && echo "Every library fits."
           exit 0
 
-      - name: Install it and open it
+      - name: Install it, open it and use it
         run: |
           sudo apt-get install -yq "./PastaPlayer-$VERSION-linux-arm64.deb"
           app=$(dpkg -L "$(dpkg-deb -f "PastaPlayer-$VERSION-linux-arm64.deb" Package)" | grep '/bin/PastaPlayer$')
-          export LIBGL_ALWAYS_SOFTWARE=1
-          try() {
-            export KIND="$1" APP="$2" OPTIONS="-Dpastaplayer.home=$RUNNER_TEMP/home-$1 -Dpastaplayer.music=$PWD/songs"
-            xvfb-run -a -s "-screen 0 1600x900x24" bash -c '
-              "$APP" $OPTIONS > "linux-$KIND.log" 2>&1 &
-              pid=$!
-              sleep 25
-              import -window root "linux-$KIND.png"
-              kill -0 "$pid" || { cat "linux-$KIND.log"; echo "::error::PastaPlayer did not stay open ($KIND)"; exit 1; }
-              kill "$pid"
-            '
-            cat "linux-$KIND.log"
-            # A window with nothing in it has hardly any colours.
-            colors=$(identify -format '%k' "linux-$KIND.png")
-            echo "$KIND: $colors colours"
-            [ "$colors" -gt 200 ] || { echo "::error::The window is empty ($KIND)"; exit 1; }
-          }
+          try() { xvfb-run -a -s "-screen 0 1600x900x24" bash .github/try-linux.sh "$1" "$2" "-Dpastaplayer.home=$RUNNER_TEMP/home-$1" "-Dpastaplayer.music=$PWD/songs"; }
           try deb "$app"
           try appimage "./PastaPlayer-$VERSION-linux-arm64.AppImage"
 
