@@ -145,10 +145,18 @@ fun MiniPlayerWindow(state: MiniPlayerState, settings: AppSettings, onOpenApp: (
     ) {
         val close by rememberUpdatedState(state::close)
         DisposableEffect(Unit) {
+            val openedAt = System.nanoTime()
             val away = object : WindowAdapter() {
-                override fun windowLostFocus(e: WindowEvent) = close()
+                override fun windowLostFocus(e: WindowEvent) {
+                    // Ignore transient focus loss immediately after opening from the menu bar.
+                    if (System.nanoTime() - openedAt < 300_000_000L) return
+                    close()
+                }
             }
             window.addWindowFocusListener(away)
+            if (PcFiles.mac) runCatching {
+                if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().requestForeground(true)
+            }
             window.toFront()
             window.requestFocus()
             onDispose { window.removeWindowFocusListener(away) }

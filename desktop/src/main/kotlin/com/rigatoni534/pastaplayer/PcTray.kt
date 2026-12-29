@@ -44,10 +44,25 @@ internal fun PcTray(away: Boolean, onMini: () -> Unit, onOpen: () -> Unit, onQui
         TrayIcon(image, "PastaPlayer").apply {
             isImageAutoSize = true
             if (PcFiles.mac) {
-                // On macOS, setting popupMenu makes left-click always open the native NSMenu
-                // instead of firing click/action events. Leaving it null lets clicking the menu
-                // bar icon open our Material 3 MiniPlayer popup directly.
-                addActionListener { mini() }
+                // On macOS, setting popupMenu makes left-click always open the native NSMenu.
+                // Leaving it null lets CTrayIcon deliver MouseEvents directly (single left-click
+                // fires MOUSE_PRESSED/RELEASED/CLICKED, not ActionEvent).
+                var lastToggle = 0L
+                fun toggleOnce() {
+                    val now = System.nanoTime()
+                    if (now - lastToggle < 250_000_000L) return
+                    lastToggle = now
+                    mini()
+                }
+                addActionListener { toggleOnce() }
+                addMouseListener(object : MouseAdapter() {
+                    override fun mouseClicked(e: MouseEvent) {
+                        if (e.button == MouseEvent.BUTTON1) toggleOnce()
+                    }
+                    override fun mouseReleased(e: MouseEvent) {
+                        if (e.button == MouseEvent.BUTTON1) toggleOnce()
+                    }
+                })
             } else {
                 popupMenu = PopupMenu().apply {
                     add(item("Open PastaPlayer") { open() })
